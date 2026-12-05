@@ -12,6 +12,7 @@ import type {Hass, Week} from "./model";
 interface Ingredient {name:string; quantity:number|null; unit:string}
 interface FoundRecipe {id:string; name:string; revision:number}
 interface LibraryRecipe {name:string; servings:number; ingredients:Ingredient[]; steps:string[]}
+interface TestRecipe {name:string; baseServings:number; ingredients:Ingredient[]; steps:string[]}
 type Section = "settings" | "ingredients" | "search" | "connection" | "household" | "members" | "manage";
 
 class MealPlannerWorkspace extends LitElement {
@@ -42,6 +43,8 @@ class MealPlannerWorkspace extends LitElement {
   private permissionsFor = "";
   private day?:string;
   private connection?:Connection;
+  private testingCodex = false;
+  private testRecipe?: TestRecipe;
   private household?:Household;
   private membership?:Membership;
   private personalKey = "";
@@ -115,6 +118,7 @@ class MealPlannerWorkspace extends LitElement {
     } else this.permissionsFor = "";
     if (old && old.states[this.entity]?.attributes.start_date !== this.week?.start_date) {
       this.run++;
+      this.testingCodex = false; this.testRecipe = undefined;
       this.next = false; this.upcoming = undefined; this.section = undefined; this.message = ""; this.busy = false;
     }
   }
@@ -152,6 +156,7 @@ class MealPlannerWorkspace extends LitElement {
     if (this.section === section) { this.section = undefined; this.message = ""; return; }
     this.section = section; this.items = undefined; this.weights = undefined; this.personalKey = "";
     this.household = undefined; this.connection = undefined; this.membership = undefined;
+    this.testRecipe = undefined;
     if (section === "search" || section === "manage") {this.message = ""; return;}
     void this.perform(async id => {
       if (section === "settings") {
@@ -265,6 +270,23 @@ class MealPlannerWorkspace extends LitElement {
         })}>${r.name}</button></li>`)}</ul>` : this.t.noResults : nothing}
     </section>`;
   }
+  private codexTest() {
+    const recipe = this.testRecipe;
+    return html`<button type="button" ?disabled=${this.busy} @click=${() => this.perform(async id => {
+      this.testRecipe = undefined;
+      this.testingCodex = true;
+      try {
+        const result = await this.api<TestRecipe>("codex-test", {language:this.hass.language});
+        if (id === this.run) {
+          this.testRecipe = result;
+          this.message = this.tr("Containerens Codex-agent genererede en opskrift.", "The container’s Codex agent generated a recipe.");
+        }
+      } finally { if (id === this.run) this.testingCodex = false; }
+    })}>${this.testingCodex ? this.tr("Genererer testopskrift…","Generating test recipe…") : this.tr("Test Codex i containeren","Test Codex in the container")}</button>
+    ${recipe ? html`<details open><summary>${recipe.name} · ${recipe.baseServings} ${this.t.servings}</summary>
+      <h4>${this.t.ingredients}</h4>${this.ingredientList(recipe.ingredients)}
+      <h4>${this.t.method}</h4><ol>${recipe.steps.map(step => html`<li>${step}</li>`)}</ol></details>` : nothing}`;
+  }
   private ingredientList(items:Ingredient[]) {
     return html`<ul>${items.map(i => html`<li><span>${i.name}</span><span>${i.quantity === null ? "" : number(i.quantity,this.hass.language,2)} ${label(this.t,i.unit)}</span></li>`)}</ul>`;
   }
@@ -306,7 +328,7 @@ class MealPlannerWorkspace extends LitElement {
       ${this.section==="connection" && this.connection ? aiForm(this.connection,this.provider,this.tr,v=>{this.provider=v;
         const key=this.shadowRoot?.querySelector<HTMLInputElement>("input[name=key]"); if(key)key.value="";},b=>this.configure("connection",b),name=>
         void this.perform(async id=>{const pair=await this.api<{url:string;token:string}>("worker",{name});if(id===this.run){this.personalKey=pair.token;this.workerUrl=pair.url;}}),
-        ()=>void this.perform(async id=>{await this.api("connection-test",{});if(id===this.run)this.message=this.tr("Modellen svarede. Forbindelsen virker.","The model responded. Connection verified.");})) : nothing}
+        ()=>void this.perform(async id=>{await this.api("connection-test",{});if(id===this.run)this.message=this.tr("Modellen svarede. Forbindelsen virker.","The model responded. Connection verified.");}),this.codexTest()) : nothing}
       ${this.section==="connection" && this.personalKey ? html`<p class="secret">${this.tr("Kopiér til agentens miljø","Copy to your worker environment")}<br>
         MEALPLANNER_URL = <code>${this.workerUrl}</code><br>MEALPLANNER_TOKEN = <code>${this.personalKey}</code></p>` : nothing}
       ${this.section==="household" && this.household ? householdForm(this.household,this.tr,this.hass.language,b=>this.configure("household",b)) : nothing}

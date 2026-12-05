@@ -12,7 +12,12 @@ public sealed class LocalAgentController(LocalKitchenAgent agent) : ControllerBa
     public IActionResult Identity() => Ok(new { worker = User.IsInRole("Worker") });
 
     [HttpPost("claim")]
-    public ActionResult<AgentJob> Claim() => agent.Claim() is { } job ? Ok(job) : NoContent();
+    public ActionResult<AgentJob> Claim([FromQuery] bool containerCodex = false)
+    {
+        var address = HttpContext.Connection.RemoteIpAddress;
+        var inContainer = containerCodex && address is not null && System.Net.IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address);
+        return agent.Claim(inContainer) is { } job ? Ok(job) : NoContent();
+    }
 
     [HttpPost("{id:guid}/complete")]
     public IActionResult Complete(Guid id, WeekRecipes menu)

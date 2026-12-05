@@ -8,6 +8,8 @@ Kør `mealplanner` som root i containeren og vælg **9) Opsæt Codex-agent i con
 
 Vælg **Lokal Codex eller Claude** som opskriftskilde i Home Assistant. Agenten starter sammen med containeren. Under **AI-forbindelse** kan du se, om den er tilsluttet.
 
+Vælg **Test Codex i containeren** under **AI-forbindelse** for at få agenten til at generere én prøveopskrift med ingredienser og fremgangsmåde. Opskriften vises kun i testresultatet.
+
 ## Kør Codex eller Claude på din egen computer
 
 Hent og udpak [mealplanner-agents.zip](https://github.com/shareonline/MealPlanner/releases/latest/download/mealplanner-agents.zip) på computeren, hvor du bruger Codex eller Claude. Behold filerne i mappen `agents` sammen. Du skal bruge Python 3.11 eller nyere og en lokalt installeret, indlogget Codex CLI eller Claude Code CLI. Agenten kontakter din MealPlanner-server over hjemmenettet og modtager opgaver for én eller syv dage. Den bruger CLI’ens eksisterende login.

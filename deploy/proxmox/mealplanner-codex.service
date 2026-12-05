@@ -14,6 +14,7 @@ WorkingDirectory=/var/lib/mealplanner-codex
 Environment=HOME=/var/lib/mealplanner-codex
 Environment=PATH=/opt/mealplanner/codex-cli/bin:/usr/bin:/bin
 Environment=MEALPLANNER_URL=http://127.0.0.1:5080
+Environment=MEALPLANNER_CONTAINER_CODEX=1
 Environment=MEALPLANNER_TOKEN_FILE=/etc/mealplanner-codex/agent.key
 ExecStart=/usr/bin/python3 /opt/mealplanner/current/agents/worker.py codex
 NoNewPrivileges=true

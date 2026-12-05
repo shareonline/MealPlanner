@@ -258,6 +258,12 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
       window.edits = [];
       panel.hass = {...window.home,language:"en",user:{is_admin:true},fetchWithAuth:async(path,opts)=>{
         const body = opts?.body && JSON.parse(opts.body);
+        if(path.includes("/codex-test")) {
+          if (opts.method !== "POST" || body.language !== "da") throw Error("Unexpected Codex test request");
+          if(window.testedCodex) return Response.json({code:"codex_offline"},{status:503});
+          window.testedCodex=true;
+          return Response.json({name:"Prøvefrikadeller",baseServings:2,ingredients:[{name:"Løg",quantity:1,unit:"Piece"}],steps:["Rør farsen."]});
+        }
         if(path.includes("/connection-test"))return Response.json({ok:true});
         if(path.includes("/connection")) {
           if(body)Object.assign(connection,{provider:body.provider,model:body.model,endpoint:body.endpoint,hasKey:!!body.apiKey});
@@ -277,6 +283,13 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
     assert.equal(await page.getByLabel("API-nøgle",{exact:true}).inputValue(),"");
     await page.getByRole("button",{name:"Test den gemte forbindelse"}).click();
     await page.getByText("Modellen svarede. Forbindelsen virker.").waitFor();
+    const codexTest = page.getByRole("button",{name:"Test Codex i containeren"});
+    await codexTest.click();
+    await page.getByText("Prøvefrikadeller · 2 portioner").waitFor();
+    await page.getByText("Rør farsen.").waitFor();
+    await codexTest.click();
+    await page.getByRole("alert").filter({hasText:"Containerens Codex-agent er offline"}).waitFor();
+    assert.equal(await page.getByText("Rør farsen.").count(),0);
     await page.getByRole("button",{name:/lørdag ✎/i}).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Flyt eller byt med").selectOption("2026-12-06");

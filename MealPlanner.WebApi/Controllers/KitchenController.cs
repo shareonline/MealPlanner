@@ -32,6 +32,19 @@ public sealed class KitchenController(KitchenConfiguration configuration, Planne
         return new { ok = true };
     }
 
+    [HttpPost("connection/test-codex"), Authorize(Policy = "Manage")]
+    public async Task<RecipeInput> TestContainerCodex([FromServices] LocalKitchenAgent agent,
+        [FromServices] SettingsService settings, [FromQuery] string? language, CancellationToken ct)
+    {
+        var household = await settings.ReadAsync(ct);
+        var prompt = DinnerPrompt.Build(settings.Today(household), household, language, days: 1);
+        var result = await agent.TryGenerateAsync(prompt, ct, days: 1, containerCodexOnly: true)
+            ?? throw new PlannerException(503, "Containerens Codex-agent er offline. Kør mealplanner codex setup i containeren.");
+        if (result.Recipes is not [RecipeInput recipe] || !TryValidateModel(recipe))
+            throw new PlannerException(502, "Codex-agenten returnerede en ufuldstændig opskrift.");
+        return recipe;
+    }
+
     [HttpGet("members"), Authorize(Policy = "Manage")]
     public async Task<IActionResult> Members(CancellationToken ct) =>
         Ok(await db.KitchenMembers.OrderBy(m => m.Name).Select(m => new { m.Id, m.Name, m.Role, hasToken = m.TokenHash != null }).ToListAsync(ct));

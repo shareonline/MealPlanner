@@ -7,31 +7,35 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
 {
     private readonly object gate = new();
     private DateTimeOffset seen;
+    private DateTimeOffset containerCodexSeen;
+    private bool requiresContainerCodex;
     private AgentJob? job;
     private TaskCompletionSource<WeekRecipes>? result;
     private bool claimed;
 
     public bool Online { get { lock (gate) return clock.GetUtcNow() - seen <= TimeSpan.FromSeconds(20); } }
 
-    public AgentJob? Claim()
+    public AgentJob? Claim(bool containerCodex = false)
     {
         lock (gate)
         {
             seen = clock.GetUtcNow();
-            if (job is null || claimed) return null;
+            if (containerCodex) containerCodexSeen = seen;
+            if (job is null || claimed || (requiresContainerCodex && !containerCodex)) return null;
             claimed = true;
             return job;
         }
     }
 
-    public async Task<WeekRecipes?> TryGenerateAsync(string prompt, CancellationToken ct, int days = 7)
+    public async Task<WeekRecipes?> TryGenerateAsync(string prompt, CancellationToken ct, int days = 7, bool containerCodexOnly = false)
     {
         TaskCompletionSource<WeekRecipes> pending;
         lock (gate)
         {
             if (job is not null) throw PlannerException.Conflict("The local agent is already preparing a week.");
-            if (clock.GetUtcNow() - seen > TimeSpan.FromSeconds(20)) return null;
+            if (clock.GetUtcNow() - (containerCodexOnly ? containerCodexSeen : seen) > TimeSpan.FromSeconds(20)) return null;
             job = new(Guid.NewGuid(), prompt, days);
+            requiresContainerCodex = containerCodexOnly;
             claimed = false;
             result = pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }

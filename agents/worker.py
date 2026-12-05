@@ -42,11 +42,14 @@ def main():
     if not executable:
         parser.error(f"Install {args.agent} and sign in first.")
     api = MealPlanner()
+    claim_path = "local-agent/claim"
+    if args.agent == "codex" and os.environ.get("MEALPLANNER_CONTAINER_CODEX") == "1":
+        claim_path += "?containerCodex=true"
     notify_socket = os.environ.pop("NOTIFY_SOCKET", None)
     print(f"Waiting for MealPlanner weeks using {args.agent}.", flush=True)
     while True:
         try:
-            job = api.call("POST", "local-agent/claim")
+            job = api.call("POST", claim_path)
             if notify_socket:
                 address = "\0" + notify_socket[1:] if notify_socket.startswith("@") else notify_socket
                 with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:

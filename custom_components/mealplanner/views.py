@@ -74,11 +74,11 @@ class WeekView(HomeAssistantView):
         return await self._handle(request, entity_id, action, True)
 
     async def _handle(self, request, entity_id, action, write):
-        if action not in (("generate", "edit", "weights", "household", "connection", "connection-test", "members", "member-token", "worker", "manage")
+        if action not in (("generate", "edit", "weights", "household", "connection", "connection-test", "codex-test", "members", "member-token", "worker", "manage")
                           if write else ("calendar", "ingredients", "weights", "search", "recipe", "permissions", "household", "connection", "members")):
             raise web.HTTPNotFound
         user = request[KEY_HASS_USER]
-        admin_action = action in ("connection", "connection-test", "members", "member-token", "worker")
+        admin_action = action in ("connection", "connection-test", "codex-test", "members", "member-token", "worker")
         entry = week_entry(request, entity_id, manage=admin_action)
         coordinator = entry.runtime_data
         client = coordinator.client
@@ -107,6 +107,10 @@ class WeekView(HomeAssistantView):
                 result["url"] = client.base
             elif action == "connection-test":
                 result = await client.request("POST", "kitchen/connection/test", timeout=210)
+            elif action == "codex-test":
+                language = "en" if body.get("language") == "en" else "da"
+                result = await client.request("POST", "kitchen/connection/test-codex",
+                                              params={"language": language}, timeout=210)
             elif action == "members" and not write:
                 users = await request.app[KEY_HASS].auth.async_get_users()
                 grants = await client.request("GET", "kitchen/members")
@@ -187,6 +191,10 @@ class WeekView(HomeAssistantView):
         except Missing:
             return web.json_response({"code": "missing_recipe" if action == "recipe" else "update_api"}, status=404)
         except RequestRejected as err:
+            if action == "codex-test":
+                code = {409: "codex_busy", 502: "codex_failed", 503: "codex_offline", 504: "codex_timeout"}.get(err.status)
+                if code:
+                    return web.json_response({"code": code}, status=err.status)
             if action == "edit" and err.status == 409:
                 await coordinator.async_request_refresh()
             return web.json_response({"message": str(err)}, status=err.status)

@@ -94,6 +94,24 @@ def exercise_codex():
             m.main(["codex", "setup"])
         assert m.AGENT_KEY.read_text().strip() == pasted
         assert m.local_api("GET", "kitchen/connection", admin)["workerOnline"]
+        installed_cli = cli.rename(cli.with_name("codex-installed"))
+        try:
+            shutil.copyfile("/tests/codex-recipe.py", cli)
+            cli.chmod(0o755)
+            before = m.local_api("GET", "recipes", admin)["totalCount"]
+            calendar = "mealplans/upcoming?from=2026-12-05&days=7"
+            meals = m.local_api("GET", calendar, admin)
+            try:
+                m.local_api("POST", "kitchen/connection/test-codex?language=en", admin)
+                raise AssertionError("Invalid generated recipe accepted")
+            except HTTPError as exc:
+                assert exc.code == 502
+            recipe = m.local_api("POST", "kitchen/connection/test-codex", admin)
+            assert recipe["name"] == "Bønnegryde fra containertesten" and recipe["steps"] and recipe["ingredients"]
+            assert m.local_api("GET", "recipes", admin)["totalCount"] == before
+            assert m.local_api("GET", calendar, admin) == meals
+        finally:
+            installed_cli.replace(cli)
 
 
 with patch.object(m, "run", local_run), patch.object(m, "latest", return_value=("v1.0.0", digest)) as latest:

@@ -223,6 +223,35 @@ async def verify_empty_installation(hass, url, token, port):
                                "model":"test-model", "apiKey":"fixture-key", "version":connection["version"]})
             assert saved["hasKey"] and "fixture-key" not in str(saved)
             assert (await call("POST", "connection-test", body={}))["ok"]
+            async with session.post(root + "/week/codex-test", params=query, json={}) as response:
+                assert response.status == 503 and (await response.json())["code"] == "codex_offline"
+            paired = await call("POST", "worker", body={"name": "Testcontainer"})
+            async with ClientSession(headers={"Authorization": "Bearer " + paired["token"]}) as worker:
+                agent_url = url.rstrip("/") + "/api/local-agent"
+                async with worker.post(agent_url + "/claim?containerCodex=true") as response:
+                    assert response.status == 204
+                preview = asyncio.create_task(call("POST", "codex-test", body={"language": "da"}))
+                try:
+                    async with asyncio.timeout(15):
+                        while True:
+                            async with worker.post(agent_url + "/claim?containerCodex=true") as response:
+                                if response.status == 200:
+                                    job = await response.json()
+                                    break
+                                assert response.status == 204
+                            await asyncio.sleep(.1)
+                    assert job["days"] == 1 and "Danish" in job["prompt"]
+                    sample = {"name":"Codex-testgryde", "baseServings":2, "nutritionPerServing":{"calories":500},
+                              "ingredients":[{"name":"Bønner","quantity":300,"unit":"Gram"}], "steps":["Kog bønnerne."]}
+                    async with worker.post(agent_url + "/" + job["id"] + "/complete", json={"recipes":[sample]}) as response:
+                        assert response.status == 204
+                    assert (await preview)["name"] == sample["name"]
+                finally:
+                    if not preview.done():
+                        preview.cancel()
+                    await asyncio.gather(preview, return_exceptions=True)
+            assert (await call("GET", "calendar"))["meals"] == calendar["meals"]
+            assert not await call("GET", "search", q="Codex-testgryde")
             rows = (await call("GET", "calendar"))["meals"]
             await call("POST", "edit", body={"action":"day", "date":rows[0]["date"], "source":"provider",
                 "expected":week_slots(rows)})
@@ -237,6 +266,8 @@ async def verify_empty_installation(hass, url, token, port):
         async with session.get(root+"/week/permissions", params=query, headers=ordinary_headers) as response:
             assert await response.json() == {"plan": True, "edit": False, "admin": False}
         async with session.get(root+"/week/connection", params=query, headers=ordinary_headers) as response:
+            assert response.status == 403
+        async with session.post(root+"/week/codex-test", params=query, headers=ordinary_headers, json={}) as response:
             assert response.status == 403
         before = (await call("GET", "calendar"))["meals"]
         change = {"action":"day", "date":before[0]["date"], "expected":week_slots(before)}

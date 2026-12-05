@@ -37,26 +37,7 @@ public sealed class WeeksController(PlannerDbContext db, SettingsService setting
     public async Task<object> Prompt(DateOnly start, string? language, CancellationToken ct)
     {
         await EnsureEmptyAsync(start, ct);
-        return new { prompt = Instructions(start, await settings.ReadAsync(ct), language) };
-    }
-
-    private static string Instructions(DateOnly start, PlannerSettings s, string? language, int days = 7)
-    {
-        var schedule = ProteinMix.Week(s.ProteinWeights).Take(days).Select((protein, i) => new {
-            date = start.AddDays(i), protein,
-            maxMinutes = start.AddDays(i).DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? s.WeekendMinutes : s.WeekdayMinutes
-        });
-        return (days == 7 ? "Create seven different dinner recipes. " : "Create one dinner recipe. ") + """
-            Follow schedule order. Use the specified main protein for each day.
-            Other means a free choice. Write the recipe text in the requested language. Respect household preferences.
-            Return only JSON with a recipes array. Each recipe needs name, description, baseServings, preparationMinutes,
-            cookingMinutes, difficulty (Easy, Medium or Advanced), nutritionPerServing (calories, proteinGrams,
-            carbohydrateGrams, fatGrams), tags including the main protein, ingredients (name, quantity, unit), and
-            steps (ordered instructions). Use Gram, Kilogram, Millilitre, Litre, Piece, Teaspoon, Tablespoon, Pinch
-            or ToTaste as units. Only ToTaste has null quantity. Scale ingredients to baseServings, nutrition to one serving.
-            Household and schedule:
-            """ + JsonSerializer.Serialize(new { language = language?.StartsWith("en", StringComparison.OrdinalIgnoreCase) == true ? "English" : "Danish",
-                s.Servings, s.MinCalories, s.MaxCalories, s.MinProtein, s.MaxProtein, s.PreferredIngredients, s.Preferences, schedule });
+        return new { prompt = DinnerPrompt.Build(start, await settings.ReadAsync(ct), language) };
     }
 
     [HttpPost("generate"), Authorize(Policy = "Plan")]
@@ -66,7 +47,7 @@ public sealed class WeeksController(PlannerDbContext db, SettingsService setting
         if (source is "provider" or "local" or "auto")
         {
             var household = await settings.ReadAsync(ct);
-            var (menu, origin) = await Suggest(Instructions(start, household, language), source, 7, ct);
+            var (menu, origin) = await Suggest(DinnerPrompt.Build(start, household, language), source, 7, ct);
             return await SaveMenu(start, menu, household, origin, ct);
         }
         if (source != "library") throw PlannerException.Invalid("Unknown recipe source.");
@@ -119,7 +100,7 @@ public sealed class WeeksController(PlannerDbContext db, SettingsService setting
             var ids = excluded.Values.ToArray();
             var oldNames = await db.RecipeRevisions.Where(r => ids.Contains(r.RecipeId) && r.Number == r.Recipe.LatestNumber)
                 .Select(r => r.Name).ToListAsync(token);
-            var prompt = Instructions(first, household, input.Language, count) + "\nChoose alternatives to " + JsonSerializer.Serialize(oldNames);
+            var prompt = DinnerPrompt.Build(first, household, input.Language, count) + "\nChoose alternatives to " + JsonSerializer.Serialize(oldNames);
             var (menu, _) = await Suggest(prompt, input.Source, count, token);
             return await StoreDinners(first, menu, household, token);
         }, ct);
