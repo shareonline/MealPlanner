@@ -47,33 +47,33 @@ public sealed class MealPlansController(PlanService plans, GenerationService gen
         return await plans.CalendarAsync(start, start.AddDays(days - 1), mealType, ct);
     }
 
-    [HttpPost, Authorize(Policy = "Manage")]
+    [HttpPost, Authorize(Policy = "Plan")]
     public async Task<ActionResult<PlanView>> Create(PlanInput input, CancellationToken ct)
     {
         var result = await plans.SaveAsync(null, default, input, ct);
         return CreatedAtAction(nameof(Get), new { id = result.Id }, result);
     }
 
-    [HttpPut("{id:guid}"), Authorize(Policy = "Manage")]
+    [HttpPut("{id:guid}"), Authorize(Policy = "Plan")]
     public Task<PlanView> Update(Guid id, [FromQuery, BindRequired] Guid version, PlanInput input, CancellationToken ct) =>
         plans.SaveAsync(id, version, input, ct);
 
-    [HttpPut("{id:guid}/meals/{date}/{mealType}"), Authorize(Policy = "Manage")]
+    [HttpPut("{id:guid}/meals/{date}/{mealType}"), Authorize(Policy = "Plan")]
     public Task<PlanView> ReplaceMeal(Guid id, DateOnly date, MealType mealType, [FromQuery, BindRequired] Guid version,
         MealReplacement input, CancellationToken ct) => plans.ReplaceMealAsync(id, version, date, mealType, input, ct);
 
-    [HttpPost("{id:guid}/publish"), Authorize(Policy = "Manage")]
+    [HttpPost("{id:guid}/publish"), Authorize(Policy = "Plan")]
     public Task<PlanView> Publish(Guid id, [FromQuery, BindRequired] Guid version, CancellationToken ct) =>
         plans.PublishAsync(id, version, ct);
 
-    [HttpPost("generate"), Authorize(Policy = "Manage")]
+    [HttpPost("generate"), Authorize(Policy = "Plan")]
     public async Task<ActionResult<PlanView>> Generate(GeneratePlan input, CancellationToken ct)
     {
         var result = await generator.GenerateAsync(input, ct);
         return CreatedAtAction(nameof(Get), new { id = result.Id }, result);
     }
 
-    [HttpDelete("{id:guid}"), Authorize(Policy = "Manage")]
+    [HttpDelete("{id:guid}"), Authorize(Policy = "Plan")]
     public async Task<IActionResult> Delete(Guid id, [FromQuery, BindRequired] Guid version, CancellationToken ct)
     {
         await plans.DeleteAsync(id, version, ct);

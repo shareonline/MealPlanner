@@ -20,29 +20,29 @@ public sealed class RecipesController(RecipeService recipes, AiKitchen ai, Setti
     public Task<RecipeDetail> Get(Guid id, [Range(1, int.MaxValue)] int? revision, CancellationToken ct) =>
         recipes.ReadAsync(id, revision, ct);
 
-    [HttpPost, Authorize(Policy = "Manage")]
+    [HttpPost, Authorize(Policy = "Edit")]
     public async Task<ActionResult<RecipeDetail>> Create(RecipeInput input, CancellationToken ct)
     {
         var result = await recipes.SaveAsync(null, default, input, ct);
         return CreatedAtAction(nameof(Get), new { id = result.Recipe.Id }, result);
     }
 
-    [HttpPut("{id:guid}"), Authorize(Policy = "Manage")]
+    [HttpPut("{id:guid}"), Authorize(Policy = "Edit")]
     public Task<RecipeDetail> Update(Guid id, [FromQuery, BindRequired] Guid version, RecipeInput input, CancellationToken ct) =>
         recipes.SaveAsync(id, version, input, ct);
 
-    [HttpPut("{id:guid}/feedback"), Authorize(Policy = "Manage")]
+    [HttpPut("{id:guid}/feedback"), Authorize(Policy = "Edit")]
     public Task<RecipeDetail> Review(Guid id, [FromQuery, BindRequired] Guid version, Feedback input, CancellationToken ct) =>
         recipes.ReviewAsync(id, version, input, ct);
 
-    [HttpDelete("{id:guid}"), Authorize(Policy = "Manage")]
+    [HttpDelete("{id:guid}"), Authorize(Policy = "Edit")]
     public async Task<IActionResult> Delete(Guid id, [FromQuery, BindRequired] Guid version, CancellationToken ct)
     {
         await recipes.DeleteAsync(id, version, ct);
         return NoContent();
     }
 
-    [HttpPost("suggest"), Authorize(Policy = "Manage")]
+    [HttpPost("suggest"), Authorize(Policy = "Edit")]
     public async Task<RecipeInput> Suggest(RecipePrompt prompt, CancellationToken ct)
     {
         var result = await ai.SuggestRecipeAsync(prompt.Description, await settings.ReadAsync(ct), ct);

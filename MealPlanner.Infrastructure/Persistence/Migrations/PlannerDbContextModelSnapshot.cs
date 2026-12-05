@@ -17,7 +17,7 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261205154750_HouseholdProteinMix";
+    public override string LastMigrationId => "20261205203158_KitchenGenerationOptions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -66,6 +66,78 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Key");
 
                 b.ToTable("Ingredients");
+            });
+
+        modelBuilder.Entity("MealPlanner.Domain.KitchenConnection", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Endpoint")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("ImageModel")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Model")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("ProtectedKey")
+                    .HasColumnType("text");
+
+                b.Property<string>("Provider")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<bool?>("ScheduledAi")
+                    .HasColumnType("boolean");
+
+                b.Property<Guid>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.ToTable("KitchenConnections");
+
+                b.HasData(
+                    new
+                    {
+                        Id = 1,
+                        Endpoint = "",
+                        ImageModel = "",
+                        Model = "",
+                        Provider = "environment",
+                        Version = new Guid("7d68133a-fd34-42c6-be94-471e67c34cc5")
+                    });
+            });
+
+        modelBuilder.Entity("MealPlanner.Domain.KitchenMember", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Role")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("TokenHash")
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TokenHash")
+                    .IsUnique();
+
+                b.ToTable("KitchenMembers");
             });
 
         modelBuilder.Entity("MealPlanner.Domain.MealPlan", b =>

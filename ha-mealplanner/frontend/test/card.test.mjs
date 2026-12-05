@@ -177,6 +177,8 @@ test("an already loaded sidebar and dashboard card cannot mask the new calendar"
       }}}};
       document.body.append(panel);
     }, panelName);
+    await page.getByRole("button", {name:"Generér uge"}).waitFor();
+    await page.getByLabel("Sprog").selectOption("en");
     await page.getByRole("button", {name:"Generate week"}).waitFor();
     assert.equal(await page.getByRole("table").getByRole("row").count(), 7);
     assert.equal(await page.getByText("No meal planned", {exact:true}).count(), 7);
@@ -231,7 +233,7 @@ test("empty sidebar week, percentages, generation and combined ingredients on mo
     await page.evaluate(() => {window.canGenerate = true;});
     await page.getByRole("button",{name:"Generér uge"}).click();
     await page.getByText("Ugeplanen er udgivet.").waitFor();
-    assert.deepEqual(await page.evaluate(() => window.generation), {path:"/api/mealplanner/sensor.household_week/week/generate?start=2026-12-05",source:"library",language:"da"});
+    assert.deepEqual(await page.evaluate(() => window.generation), {path:"/api/mealplanner/sensor.household_week/week/generate?start=2026-12-05",source:"library",language:"da",expected:[]});
     await page.getByRole("button",{name:"Ingredienser",exact:true}).click();
     await page.getByText("500 g",{exact:true}).waitFor();
     await page.getByRole("button",{name:"Søg opskrifter"}).click();
@@ -244,4 +246,56 @@ test("empty sidebar week, percentages, generation and combined ingredients on mo
     assert.equal(await table.getByRole("row").count(), 7);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   } finally { await page.close(); }
+});
+
+test("Danish workspace configures AI, swaps dates and regenerates just the selected dinner", async () => {
+  const page = await setup(390);
+  try {
+    await page.evaluate(() => {
+      const panel = document.createElement(window.panelName);
+      document.querySelector("mealplanner-week-card").replaceWith(panel);
+      const connection = {provider:"environment",version:"initial",model:"",imageModel:"",endpoint:"",hasKey:false};
+      window.edits = [];
+      panel.hass = {...window.home,language:"en",user:{is_admin:true},fetchWithAuth:async(path,opts)=>{
+        const body = opts?.body && JSON.parse(opts.body);
+        if(path.includes("/connection-test"))return Response.json({ok:true});
+        if(path.includes("/connection")) {
+          if(body)Object.assign(connection,{provider:body.provider,model:body.model,endpoint:body.endpoint,hasKey:!!body.apiKey});
+          return Response.json(connection);
+        }
+        if(path.includes("/edit"))window.edits.push(body);
+        return Response.json({});
+      }};
+    });
+    await page.getByRole("button",{name:"AI-forbindelse"}).click();
+    await page.getByLabel("Udbyder").selectOption("local");
+    await page.getByLabel("Serveradresse inkl. /v1").fill("http://server:11434/v1");
+    await page.getByLabel("Model",{exact:true}).fill("min-model");
+    await page.getByLabel("API-nøgle",{exact:true}).fill("demo");
+    await page.getByRole("button",{name:"Gem AI-forbindelse"}).click();
+    await page.getByText("Indstillingerne er gemt.").waitFor();
+    assert.equal(await page.getByLabel("API-nøgle",{exact:true}).inputValue(),"");
+    await page.getByRole("button",{name:"Test den gemte forbindelse"}).click();
+    await page.getByText("Modellen svarede. Forbindelsen virker.").waitFor();
+    await page.getByRole("button",{name:/lørdag ✎/i}).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Flyt eller byt med").selectOption("2026-12-06");
+    await dialog.getByRole("button",{name:"Byt dage"}).click();
+    await page.getByText("Ugeplanen er opdateret.").waitFor();
+    await page.getByRole("button",{name:/søndag ✎/i}).click();
+    await dialog.getByRole("button",{name:"Find en ny ret"}).click();
+    await page.getByText("Ugeplanen er opdateret.").waitFor();
+    await page.getByRole("button",{name:"Generér ugen igen"}).click();
+    assert.equal(await page.evaluate(()=>window.edits.length),2);
+    page.once("dialog", d=>d.accept());
+    await page.getByRole("button",{name:"Generér ugen igen"}).click();
+    await page.waitForFunction(()=>window.edits.length===3);
+    const edits=await page.evaluate(()=>window.edits);
+    assert.deepEqual(edits.map(e=>e.action),["swap","day","week"]);
+    assert.equal(edits[0].target,"2026-12-06");
+    assert.equal(edits[1].date,"2026-12-06");
+    assert.equal(edits[2].expected.length,2);
+    assert.equal(edits[2].language,"da");
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  } finally {await page.close();}
 });

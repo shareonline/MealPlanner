@@ -1,6 +1,6 @@
 import {LitElement, css, html, nothing} from "lit";
 import type {CardConfig, Hass} from "./model";
-import {weekEntities, words} from "./model";
+import {plannerLanguage, weekEntities, words} from "./model";
 
 class WeekEditor extends LitElement {
   static properties = {hass:{attribute:false}, config:{state:true}};
@@ -19,7 +19,7 @@ class WeekEditor extends LitElement {
   `;
   protected render() {
     if (!this.config || !this.hass) return nothing;
-    const cfg = this.config, t = words(this.hass.language);
+    const cfg = this.config, t = words(plannerLanguage());
     const keys = ["show_images","show_calories","show_protein","show_cooking_time","show_recipe_dialog","highlight_today"] as const;
     const entities = new Set([cfg.entity,...weekEntities(this.hass)].filter(Boolean));
     return html`<label>${t.entity}<select @change=${(e:Event) => this.change("entity",(e.target as HTMLSelectElement).value)}>

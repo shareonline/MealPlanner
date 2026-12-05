@@ -11,7 +11,7 @@ public static class DinnerPlanner
 
     public static List<DayChoices> BuildChoices(DateOnly start, int days, int servings, GeneratePlan request,
         PlannerSettings settings, IReadOnlyList<RecipeCard> catalog, IReadOnlyDictionary<Guid, DateOnly> history,
-        ILookup<Guid, string> ingredients)
+        ILookup<Guid, string> ingredients, IReadOnlyDictionary<DateOnly, Guid>? excluded = null)
     {
         int interval = request.ReuseLeftovers ? 2 : 1;
         var slots = new List<CookingDay>();
@@ -20,7 +20,7 @@ public static class DinnerPlanner
             var date = start.AddDays(offset);
             int minutes = date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? settings.WeekendMinutes : settings.WeekdayMinutes;
             int portions = servings * Math.Min(interval, days - offset);
-            var options = catalog.Where(r => r.TotalMinutes <= minutes &&
+            var options = catalog.Where(r => (excluded is null || r.Id != excluded.GetValueOrDefault(date)) && r.TotalMinutes <= minutes &&
                 (!request.BudgetDkk.HasValue || r.EstimatedCostDkkPerServing.HasValue)).ToArray();
             if (options.Length == 0) throw new PlannerException(422, $"No recipe meets the nutrition, time and price requirements on {date:yyyy-MM-dd}.");
             slots.Add(new(date, portions, options, options.Min(r => r.EstimatedCostDkkPerServing ?? 0) * portions));

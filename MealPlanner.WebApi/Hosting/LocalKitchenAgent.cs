@@ -11,6 +11,8 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
     private TaskCompletionSource<WeekRecipes>? result;
     private bool claimed;
 
+    public bool Online { get { lock (gate) return clock.GetUtcNow() - seen <= TimeSpan.FromSeconds(20); } }
+
     public AgentJob? Claim()
     {
         lock (gate)
@@ -22,14 +24,14 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
         }
     }
 
-    public async Task<WeekRecipes?> TryGenerateAsync(string prompt, CancellationToken ct)
+    public async Task<WeekRecipes?> TryGenerateAsync(string prompt, CancellationToken ct, int days = 7)
     {
         TaskCompletionSource<WeekRecipes> pending;
         lock (gate)
         {
             if (job is not null) throw PlannerException.Conflict("The local agent is already preparing a week.");
             if (clock.GetUtcNow() - seen > TimeSpan.FromSeconds(20)) return null;
-            job = new(Guid.NewGuid(), prompt);
+            job = new(Guid.NewGuid(), prompt, days);
             claimed = false;
             result = pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
@@ -44,10 +46,10 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
         {
             if (!claimed || job?.Id != id || result is null || result.Task.IsCompleted)
                 throw PlannerException.Missing("Active generation");
-            if (menu is null) result.SetException(new PlannerException(502, "The local agent could not generate a recipe week."));
+            if (menu is null || menu.Recipes.Length != job.Days) result.SetException(new PlannerException(502, "Agenten returnerede ikke det ønskede antal retter."));
             else result.SetResult(menu);
         }
     }
 }
 
-public sealed record AgentJob(Guid Id, string Prompt);
+public sealed record AgentJob(Guid Id, string Prompt, int Days);

@@ -19,9 +19,13 @@ The server must be reachable from Home Assistant. HTTPS deployments use normal c
 
 ## Plan a week
 
-The sidebar lists seven dates even when the week has no meals. Use **This week** or **Next week** and **Ingredients** to inspect the menu and shopping quantities. Select a dish for its recipe. Administrators can use **Find recipes** to search the whole household library.
+The sidebar defaults to Danish. The language selector also offers English. Select a dish for its recipe, or a weekday for **Find en ny ret** and **Byt dage**. Moving to an empty date moves all of the original day's meals. **Generér ugen igen** confirms before changing all seven dinners. Manual edits also work across published plan boundaries.
 
-To generate and publish seven dinners or change protein percentages, pair the API's admin key using **Reconfigure**. In the container, `mealplanner key show admin` displays it. The key stays in the server-side Home Assistant entry. The API and integration must both be version 1.3.0 or later for these actions. Existing published periods are protected. The library uses the available recipes, time and nutrition limits when approximating the requested percentages. AI sources generate and save new recipes. [Connect a local agent or API provider](../agents/README.md)
+Install version 1.4.0 or later of the API and integration. Pair the server's admin key once using **Reconfigure**. Administrators can then grant individual Home Assistant users access under **Brugeradgang**. Readers can view the week, planners can generate or move meals, and editors can additionally change recipes and household settings. User keys for direct API access have the same roles. Revoking a grant invalidates its key. Agent keys are available under **AI-forbindelse**. [Connect a local agent or API provider](../agents/README.md)
+
+**Husstand** edits the server's preferences. **Indstillinger** controls protein percentages. **Opskrifter og planer** lets you create recipes, upload photos, record feedback, create or publish drafts and check off shopping items. **AI-forbindelse** stores a provider key on the server and can send a short test request to the selected model. Choose **Lokal AI-server** and enter its base URL (including the API prefix) and model name for an OpenAI-compatible service.
+
+Direct clients use `GET/PUT /api/kitchen/connection`, `POST /api/kitchen/connection/test`, `GET /api/kitchen/permissions`, `GET /api/kitchen/members`, `PUT/DELETE /api/kitchen/members/{id}`, `POST /api/kitchen/members/{id}/token` and `POST /api/kitchen/workers`. A week change posts `day`, `week` or `swap` to `/api/weeks/{start}/edit` with the displayed slots as `expected`. The authenticated OpenAPI document at `/openapi/v1.json` contains the request schemas.
 
 ## Dashboard
 

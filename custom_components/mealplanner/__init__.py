@@ -1,5 +1,6 @@
 """Connect the MealPlanner API and load the bundled dashboard module."""
 
+import json
 from pathlib import Path
 
 from homeassistant.components import frontend, panel_custom
@@ -70,6 +71,10 @@ async def async_setup(hass, config):
 async def async_setup_entry(hass, entry):
     client = PlannerClient(async_get_clientsession(hass), entry.data[CONF_URL], entry.data[CONF_API_TOKEN])
     coordinator = MealCoordinator(hass, entry, client)
+    language = "en" if entry.options.get("language") == "en" else "da"
+    translations = Path(__file__).parent / "translations" / f"{language}.json"
+    names = json.loads(await hass.async_add_executor_job(translations.read_text, "utf-8"))["entity"]
+    coordinator.entity_names = {key: value["name"] for platform in names.values() for key, value in platform.items()}
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     await hass.data[DOMAIN].attach(hass, entry)

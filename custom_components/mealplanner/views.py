@@ -56,7 +56,7 @@ class RecipeView(HomeAssistantView):
         except Missing as err:
             raise web.HTTPNotFound from err
         except InvalidAuth as err:
-            entry.async_start_reauth(hass)
+            entry.async_start_reauth(request.app[KEY_HASS])
             raise web.HTTPServiceUnavailable from err
         except ApiError as err:
             raise web.HTTPBadGateway from err
@@ -74,20 +74,66 @@ class WeekView(HomeAssistantView):
         return await self._handle(request, entity_id, action, True)
 
     async def _handle(self, request, entity_id, action, write):
-        if action not in (("generate", "weights") if write else ("calendar", "ingredients", "weights", "search", "recipe")):
+        if action not in (("generate", "edit", "weights", "household", "connection", "connection-test", "members", "member-token", "worker", "manage")
+                          if write else ("calendar", "ingredients", "weights", "search", "recipe", "permissions", "household", "connection", "members")):
             raise web.HTTPNotFound
-        entry = week_entry(request, entity_id, manage=write or action in ("search", "recipe"))
+        user = request[KEY_HASS_USER]
+        admin_action = action in ("connection", "connection-test", "members", "member-token", "worker")
+        entry = week_entry(request, entity_id, manage=admin_action)
         coordinator = entry.runtime_data
         client = coordinator.client
         schedule = coordinator.data
         try:
+            if not user.is_admin:
+                client = client.for_user(user.id)
+                if write or action in ("search", "recipe", "household"):
+                    permissions = await client.request("GET", "kitchen/permissions")
+                    right = "edit" if action in ("weights", "household") else "plan"
+                    if permissions.get(right) is not True:
+                        raise web.HTTPForbidden
             start = date.fromisoformat(request.query.get("start", ""))
             if start not in (schedule.start, schedule.start + timedelta(days=7)):
                 raise ValueError
             body = await request.json() if write else {}
             if not isinstance(body, dict):
                 raise ValueError
-            if action == "calendar":
+            if action == "permissions":
+                result = await client.request("GET", "kitchen/permissions")
+                result["admin"] = user.is_admin and result.get("admin") is True
+            elif action == "connection":
+                result = await client.request("PUT" if write else "GET", "kitchen/connection", body=body if write else None)
+            elif action == "worker":
+                result = await client.request("POST", "kitchen/workers", body={"name": body["name"]})
+                result["url"] = client.base
+            elif action == "connection-test":
+                result = await client.request("POST", "kitchen/connection/test", timeout=210)
+            elif action == "members" and not write:
+                users = await request.app[KEY_HASS].auth.async_get_users()
+                grants = await client.request("GET", "kitchen/members")
+                result = {"users": [{"id": str(UUID(u.id)), "name": u.name or u.id} for u in users
+                                    if u.is_active and not u.system_generated and not u.is_admin], "grants": grants}
+            elif action in ("members", "member-token"):
+                member_path = "kitchen/members/" + str(UUID(body["id"]))
+                if action == "member-token":
+                    result = await client.request("POST", member_path + "/token")
+                elif body.get("revoke") is True:
+                    result = await client.request("DELETE", member_path)
+                else:
+                    result = await client.request("PUT", member_path, body={"name": body["name"], "role": body["role"]})
+            elif action == "household":
+                result = await client.request("PUT", "settings", params={"version": str(UUID(body["version"]))}, body=body) if write else await client.settings()
+                if write:
+                    await coordinator.async_refresh()
+            elif action == "edit":
+                result = await client.request("POST", f"weeks/{start}/edit", body=body, timeout=210)
+                await coordinator.async_refresh()
+                coordinator.next_week_meals = []
+            elif action == "manage":
+                from .management import manage
+                result = await manage(client, body)
+                if body.get("method") != "GET":
+                    await coordinator.async_refresh()
+            elif action == "calendar":
                 meals = await client.meals(start, 7)
                 if start != schedule.start:
                     coordinator.next_week_meals = meals
@@ -119,10 +165,17 @@ class WeekView(HomeAssistantView):
                 result = {"weights": settings["proteinWeights"], "version": settings["version"]}
             else:
                 source = body.get("source")
-                language = "da" if str(body.get("language", "")).startswith("da") else "en"
+                language = "en" if str(body.get("language", "")).startswith("en") else "da"
                 if source in ("library", "provider", "local", "auto"):
-                    await client.request("POST", f"weeks/{start}/generate",
-                                         params={"source": source, "language": language}, timeout=210)
+                    try:
+                        await client.request("POST", f"weeks/{start}/generate",
+                                             params={"source": source, "language": language}, timeout=210)
+                    except RequestRejected as err:
+                        if err.status != 409 or body.get("expected") != []:
+                            raise
+                        # The visible week can be empty within a longer published plan.
+                        await client.request("POST", f"weeks/{start}/edit",
+                                             body={"action":"week", "expected":[], "source":source, "language":language}, timeout=210)
                 else:
                     raise ValueError
                 await coordinator.async_refresh()
@@ -130,10 +183,12 @@ class WeekView(HomeAssistantView):
         except (ValueError, KeyError, TypeError):
             raise web.HTTPBadRequest from None
         except InvalidAuth:
-            return web.json_response({"code": "manage_key" if write else "auth"}, status=403)
+            return web.json_response({"code": "manage_key" if user.is_admin and (write or admin_action) else "auth"}, status=403)
         except Missing:
             return web.json_response({"code": "missing_recipe" if action == "recipe" else "update_api"}, status=404)
         except RequestRejected as err:
+            if action == "edit" and err.status == 409:
+                await coordinator.async_request_refresh()
             return web.json_response({"message": str(err)}, status=err.status)
         except (ApiError, HomeAssistantError, TimeoutError):
             return web.json_response({"code": "unreachable"}, status=502)

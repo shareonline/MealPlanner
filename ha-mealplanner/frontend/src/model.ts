@@ -7,7 +7,7 @@ export interface Meal {
   servings: number; cook_servings: number; leftover_from: string | null; nutrition: Nutrition;
 }
 export interface Week {
-  mealplanner_week: boolean; today: string; start_date: string; end_date: string; meals: Meal[];
+  mealplanner_week: boolean; mealplanner_language?:string; today: string; start_date: string; end_date: string; meals: Meal[];
 }
 export interface RecipeDetail {
   recipe: { name: string; description: string; baseServings: number; preparationMinutes: number;
@@ -17,7 +17,7 @@ export interface RecipeDetail {
 }
 export interface Hass {
   language: string;
-  user?: {is_admin: boolean};
+  user?: {is_admin: boolean; id?:string};
   panels?: Record<string, {config?: {_panel_custom?: {name?: string}} | null}>;
   themes?: { darkMode: boolean };
   states: Record<string, { state: string; attributes: Partial<Week> & {friendly_name?: string} }>;
@@ -26,7 +26,7 @@ export interface Hass {
 export interface CardConfig {
   type: string; entity: string; title?: string; layout?: "table" | "grid"; columns?: number;
   show_images?: boolean; show_calories?: boolean; show_protein?: boolean; show_cooking_time?: boolean;
-  show_recipe_dialog?: boolean; highlight_today?: boolean; calendar?: boolean;
+  show_recipe_dialog?: boolean; highlight_today?: boolean; calendar?: boolean; edit_days?: boolean;
 }
 export function weekEntities(hass: Hass) {
   return Object.keys(hass.states).filter(id => id.startsWith("sensor.") && hass.states[id].attributes.mealplanner_week === true);
@@ -48,7 +48,7 @@ export function number(value: number, locale: string, digits = 1) {
 const en = {
   title:"Meal plan", tonight:"Today's dinner", week:"This week's meals", average:"Average per meal",
   unplanned:"No meal planned", current:"This week", next:"Next week", generate:"Generate week", settings:"Preferences",
-  source:"Recipe source", library:"Recipe library", provider:"New recipes with API key", agent:"Local Codex or Claude", auto:"Local agent, then API key",
+  source:"Recipe source", library:"Recipe library", provider:"Configured AI model", agent:"Local Codex or Claude", auto:"Local agent, then configured AI",
   save:"Save percentages", saved:"Percentages saved.", total:"Total", working:"Working…", generated:"Week published.",
   search:"Find recipes", recipeName:"Recipe name", noResults:"No matching recipes.", missing_recipe:"This recipe is unavailable.",
   noIngredients:"Ingredients will appear once meals are planned.", groups:["Chicken","Pork","Beef","Fish","Other"],
@@ -72,7 +72,7 @@ const en = {
 const da: typeof en = {
   title:"Madplan", tonight:"Dagens aftensmad", week:"Ugens måltider", average:"Gennemsnit pr. måltid",
   unplanned:"Intet måltid planlagt", current:"Denne uge", next:"Næste uge", generate:"Generér uge", settings:"Indstillinger",
-  source:"Opskriftskilde", library:"Opskriftsbibliotek", provider:"Nye opskrifter med API-nøgle", agent:"Lokal Codex eller Claude", auto:"Lokal agent, ellers API-nøgle",
+  source:"Opskriftskilde", library:"Opskriftsbibliotek", provider:"Konfigureret AI-model", agent:"Lokal Codex eller Claude", auto:"Lokal agent, ellers konfigureret AI",
   save:"Gem procenter", saved:"Procenterne er gemt.", total:"I alt", working:"Arbejder…", generated:"Ugeplanen er udgivet.",
   search:"Søg opskrifter", recipeName:"Opskriftens navn", noResults:"Ingen opskrifter matcher.", missing_recipe:"Opskriften er utilgængelig.",
   noIngredients:"Ingredienserne vises, når der er planlagt måltider.", groups:["Kylling","Svin","Okse","Fisk","Andet"],
@@ -95,4 +95,5 @@ const da: typeof en = {
 };
 export type Text = typeof en;
 export const words = (locale: string) => locale.toLowerCase().startsWith("da") ? da : en;
+export function plannerLanguage(fallback?:string) { return (localStorage.getItem("mealplanner-language") || fallback) === "en" ? "en" : "da"; }
 export const label = (text: Text, key: string) => typeof text[key as keyof Text] === "string" ? text[key as keyof Text] as string : key;

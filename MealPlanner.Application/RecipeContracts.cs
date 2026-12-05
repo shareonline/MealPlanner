@@ -58,7 +58,7 @@ public sealed record RecipeCard(Guid Id, int Revision, Guid Version, string Name
 public sealed record RecipeDetail(RecipeCard Recipe, IReadOnlyList<IngredientInput> Ingredients, IReadOnlyList<string> Steps);
 public sealed class WeekRecipes
 {
-    [MinLength(7), MaxLength(7)] public required RecipeInput[] Recipes { get; init; }
+    [MinLength(1), MaxLength(7)] public required RecipeInput[] Recipes { get; init; }
 }
 public sealed record Feedback(bool Favorite, [Range(1, 5)] int? Rating);
 public sealed record Page<T>(IReadOnlyList<T> Items, int PageNumber, int PageSize, int TotalCount);

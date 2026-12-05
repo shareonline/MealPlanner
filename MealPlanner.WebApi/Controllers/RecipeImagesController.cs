@@ -20,14 +20,14 @@ public sealed class RecipeImagesController(RecipeImageService images, RecipeServ
         return File(image.Bytes, "image/webp", lastModified: null, entityTag: tag);
     }
 
-    [HttpPut, Consumes("multipart/form-data"), Authorize(Policy = "Manage"), RequestSizeLimit(RecipeImageService.MaxBytes + 65536)]
+    [HttpPut, Consumes("multipart/form-data"), Authorize(Policy = "Edit"), RequestSizeLimit(RecipeImageService.MaxBytes + 65536)]
     public async Task<VersionResponse> Upload(Guid id, [FromQuery, BindRequired] Guid version, IFormFile file, CancellationToken ct)
     {
         await using var stream = file.OpenReadStream();
         return new(await images.SaveAsync(id, version, stream, ct));
     }
 
-    [HttpPost("generate"), Authorize(Policy = "Manage")]
+    [HttpPost("generate"), Authorize(Policy = "Edit")]
     public async Task<VersionResponse> Generate(Guid id, [FromQuery, BindRequired] Guid version, CancellationToken ct)
     {
         var recipe = (await recipes.ReadAsync(id, null, ct)).Recipe;
@@ -37,7 +37,7 @@ public sealed class RecipeImagesController(RecipeImageService images, RecipeServ
         return new(await images.SaveAsync(id, version, stream, ct));
     }
 
-    [HttpDelete, Authorize(Policy = "Manage")]
+    [HttpDelete, Authorize(Policy = "Edit")]
     public async Task<VersionResponse> Delete(Guid id, [FromQuery, BindRequired] Guid version, CancellationToken ct) =>
         new(await images.DeleteAsync(id, version, ct));
 }

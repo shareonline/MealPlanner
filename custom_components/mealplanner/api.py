@@ -38,20 +38,25 @@ def normalize_url(value: str) -> str:
 
 
 class PlannerClient:
-    def __init__(self, session: ClientSession, url: str, token: str):
+    def __init__(self, session: ClientSession, url: str, token: str, user_id=None):
         self.session = session
         self.base = normalize_url(url)
         self._token = token
+        self._user_id = user_id
+
+    def for_user(self, user_id):
+        return PlannerClient(self.session, self.base, self._token, str(UUID(user_id)))
 
     async def _get(self, path, *, params=None, image=False):
         return await self.request("GET", path, params=params, image=image)
 
-    async def request(self, method, path, *, params=None, image=False, body=None, timeout=15):
+    async def request(self, method, path, *, params=None, image=False, body=None, form=None, timeout=15):
         try:
             async with self.session.request(method,
                 f"{self.base}/api/{path}", params=params,
-                headers={"Authorization": f"Bearer {self._token}"},
-                json=body, timeout=ClientTimeout(total=timeout), allow_redirects=False,
+                headers={"Authorization": f"Bearer {self._token}", **(
+                    {"X-MealPlanner-User": self._user_id} if self._user_id else {})},
+                json=body, data=form, timeout=ClientTimeout(total=timeout), allow_redirects=False,
             ) as response:
                 if response.status in (401, 403):
                     raise InvalidAuth("The API rejected the token")
@@ -64,6 +69,8 @@ class PlannerClient:
                         if isinstance(problem, dict):
                             detail = str(problem.get("title") or detail)[:300]
                     raise RequestRejected(response.status, detail)
+                if response.status == 204:
+                    return None
                 if response.status not in (200, 201):
                     raise ApiError(f"MealPlanner returned HTTP {response.status}")
                 if image:

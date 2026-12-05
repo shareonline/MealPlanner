@@ -41,11 +41,32 @@
         "title": "Meal plan",
         "data": {
           "interval": "Poll interval in minutes",
-          "week_start": "First day of week"
+          "week_start": "First day of week",
+          "language": "Default MealPlanner language"
         },
         "data_description": {
-          "week_start": "Choose household to follow the server setting."
+          "week_start": "Choose Follow household to use the first day configured in MealPlanner."
         }
+      }
+    }
+  },
+  "selector": {
+    "week_start": {
+      "options": {
+        "household": "Follow household",
+        "Monday": "Monday",
+        "Tuesday": "Tuesday",
+        "Wednesday": "Wednesday",
+        "Thursday": "Thursday",
+        "Friday": "Friday",
+        "Saturday": "Saturday",
+        "Sunday": "Sunday"
+      }
+    },
+    "language": {
+      "options": {
+        "da": "Dansk",
+        "en": "English"
       }
     }
   },

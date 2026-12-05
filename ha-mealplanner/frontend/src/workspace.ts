@@ -3,18 +3,22 @@ import {html as staticHtml} from "lit/static-html.js";
 import {calendarTag, workspaceName} from "./elements";
 import {guard} from "lit/directives/guard.js";
 import type {PropertyValues} from "lit";
-import {addDays, label, number, words} from "./model";
+import {addDays, label, number, prettyDate, words} from "./model";
+import {aiForm, householdForm, usersForm} from "./kitchen-forms";
+import type {Connection, Household, Member, Membership} from "./kitchen-forms";
+import {managementView} from "./management";
 import type {Hass, Week} from "./model";
 
 interface Ingredient {name:string; quantity:number|null; unit:string}
 interface FoundRecipe {id:string; name:string; revision:number}
 interface LibraryRecipe {name:string; servings:number; ingredients:Ingredient[]; steps:string[]}
-type Section = "settings" | "ingredients" | "search";
+type Section = "settings" | "ingredients" | "search" | "connection" | "household" | "members" | "manage";
 
 class MealPlannerWorkspace extends LitElement {
   static properties = {hass:{attribute:false}, entity:{attribute:false}, heading:{attribute:false},
     next:{state:true}, upcoming:{state:true}, section:{state:true}, busy:{state:true},
-    message:{state:true}, error:{state:true}, items:{state:true}, weights:{state:true}, source:{state:true}};
+    message:{state:true}, error:{state:true}, items:{state:true}, weights:{state:true}, source:{state:true},
+    rights:{state:true}, day:{state:true}, provider:{state:true}};
   hass!: Hass;
   entity!: string;
   heading?: string;
@@ -34,6 +38,16 @@ class MealPlannerWorkspace extends LitElement {
   private results?: FoundRecipe[];
   private recipe?: LibraryRecipe;
   private run = 0;
+  private rights = {plan:false,edit:false};
+  private permissionsFor = "";
+  private day?:string;
+  private connection?:Connection;
+  private household?:Household;
+  private membership?:Membership;
+  private personalKey = "";
+  private workerUrl = "";
+  private provider = "";
+  private tr = (da:string,en:string) => this.hass.language === "en" ? en : da;
 
   static styles = css`
     :host {display:block;color:var(--primary-text-color);font:inherit}
@@ -64,6 +78,14 @@ class MealPlannerWorkspace extends LitElement {
     .settings-form label input {width:100%}
     .total {grid-column:1/-1;color:var(--secondary-text-color)}
     .settings-form button {grid-column:1/-1}
+    .detail-form,.member-form {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));align-items:end;gap:12px}
+    .detail-form input:not([type=checkbox]),.detail-form textarea,.member-form input,.member-form select {width:100%;max-width:100%}
+    .detail-form textarea {font:inherit;color:inherit;background:var(--paper);min-height:64px}
+    .detail-form p,.detail-form button {grid-column:1/-1}
+    .member-form {border-top:1px solid var(--line);padding-block:12px}
+    dialog {color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:16px;max-width:min(420px,90vw);padding:20px}
+    dialog::backdrop {background:#0008} dialog form {display:grid} dialog button,dialog select {width:100%}
+    .tools {row-gap:8px} .secret {overflow-wrap:anywhere;user-select:all}
     .results button {width:100%;text-align:start}
     ol li {display:list-item;padding-inline-start:4px}
     a {color:var(--accent)}
@@ -81,6 +103,16 @@ class MealPlannerWorkspace extends LitElement {
   protected willUpdate(changed: PropertyValues) {
     this.toggleAttribute("dark", !!this.hass?.themes?.darkMode);
     const old = changed.get("hass") as Hass | undefined;
+    if (this.start && !this.hass.user?.is_admin) {
+      const key = this.entity + this.start + (this.hass.user?.id || "");
+      if (key !== this.permissionsFor) {
+        this.permissionsFor = key;
+        this.rights = {plan:false,edit:false};
+        void this.api<typeof this.rights>("permissions").then(result => {
+          if (this.permissionsFor === key) this.rights = result;
+        }).catch(()=>{});
+      }
+    } else this.permissionsFor = "";
     if (old && old.states[this.entity]?.attributes.start_date !== this.week?.start_date) {
       this.run++;
       this.next = false; this.upcoming = undefined; this.section = undefined; this.message = ""; this.busy = false;
@@ -102,6 +134,7 @@ class MealPlannerWorkspace extends LitElement {
   }
 
   private async perform(task:(id:number)=>Promise<void>) {
+    if (this.busy) return;
     const id = ++this.run;
     this.busy = true; this.error = false; this.needsKey = false; this.message = "";
     try { await task(id); }
@@ -109,7 +142,7 @@ class MealPlannerWorkspace extends LitElement {
     finally { if (id === this.run) {this.busy = false; this.generating = false;} }
   }
   private selectWeek(next:boolean) {
-    this.next = next; this.section = undefined; this.message = ""; this.upcoming = undefined;
+    this.next = next; this.section = undefined; this.day = undefined; this.personalKey = ""; this.message = ""; this.upcoming = undefined;
     if (next) void this.perform(async id => {
       const week = await this.api<Week>("calendar");
       if (id === this.run) this.upcoming = week;
@@ -117,12 +150,19 @@ class MealPlannerWorkspace extends LitElement {
   }
   private open(section:Section) {
     if (this.section === section) { this.section = undefined; this.message = ""; return; }
-    this.section = section; this.items = undefined; this.weights = undefined;
-    if (section === "search") {this.message = ""; return;}
+    this.section = section; this.items = undefined; this.weights = undefined; this.personalKey = "";
+    this.household = undefined; this.connection = undefined; this.membership = undefined;
+    if (section === "search" || section === "manage") {this.message = ""; return;}
     void this.perform(async id => {
       if (section === "settings") {
         const data = await this.api<{weights:number[];version:string}>("weights");
         if (id === this.run) {this.weights = data.weights; this.version = data.version;}
+      } else if (section === "household") {
+        const data = await this.api<Household>(section); if (id === this.run) this.household = data;
+      } else if (section === "connection") {
+        const data = await this.api<Connection>(section); if (id === this.run) {this.connection=data; this.provider=data.provider;}
+      } else if (section === "members") {
+        const data = await this.api<Membership>(section); if (id === this.run) this.membership=data;
       } else {
         const items = await this.api<Ingredient[]>("ingredients");
         if (id === this.run) this.items = items;
@@ -130,10 +170,15 @@ class MealPlannerWorkspace extends LitElement {
     });
   }
   private generate() {
+    const data = this.next ? this.upcoming : this.week;
+    if (data?.meals?.length) {
+      if (window.confirm(this.tr("Erstat aftensmaden på alle syv dage i den viste uge?","Replace dinner on all seven days of this week?"))) this.editWeek("week");
+      return;
+    }
     this.generating = true;
     this.section = undefined;
     void this.perform(async id => {
-      await this.api("generate", {source:this.source, language:this.hass.language});
+      await this.api("generate", {source:this.source, language:this.hass.language,expected:[]});
       if (id !== this.run) return;
       if (this.next) {
         const week = await this.api<Week>("calendar");
@@ -141,6 +186,55 @@ class MealPlannerWorkspace extends LitElement {
         this.upcoming = week;
       }
       this.message = this.t.generated;
+    });
+  }
+  private editWeek(action:"swap"|"day"|"week", target?:string) {
+    const data = this.next ? this.upcoming : this.week;
+    if (!data) return;
+    const date = this.day;
+    const expected = data.meals.map(m => ({date:m.date,type:m.type,id:m.id,revision:m.revision,servings:m.servings,leftoverFrom:m.leftover_from}));
+    this.day = undefined; this.section = undefined;
+    void this.perform(async id => {
+      await this.api("edit",{action,date,target,expected,source:this.source,language:this.hass.language});
+      if (id !== this.run) return;
+      if (this.next) this.upcoming = await this.api<Week>("calendar");
+      this.message = this.tr("Ugeplanen er opdateret.","Week updated.");
+    });
+  }
+  private async openDay(e: CustomEvent<string>) {
+    if (this.busy) return;
+    this.day = e.detail;
+    await this.updateComplete;
+    this.shadowRoot?.querySelector("dialog")?.showModal();
+  }
+  private dayMenu(data:Week) {
+    const day = this.day!;
+    const name = (d:string)=>prettyDate(d,this.hass.language,{weekday:"long",day:"numeric",month:"short"});
+    return html`<dialog aria-labelledby="selected-day" @close=${()=>{this.day=undefined;}}>
+      <h3 id="selected-day">${name(day)}</h3><p>${data.meals.filter(m=>m.date===day).map(m=>m.name).join(" · ") || this.t.unplanned}</p>
+      <form @submit=${(e:SubmitEvent)=>{e.preventDefault();this.editWeek("swap",String(new FormData(e.target as HTMLFormElement).get("target")));}}>
+      <button type="button" class="primary" @click=${()=>this.editWeek("day")}>${this.tr("Find en ny ret","Find a new dinner")}</button>
+      ${data.meals.some(m=>m.date===day) ? html`<label>${this.tr("Flyt eller byt med","Move or swap with")}
+        <select name="target">${Array.from({length:7},(_,i)=>addDays(this.start,i)).filter(d=>d!==day).map(d=>
+          html`<option value=${d}>${name(d)} · ${data.meals.find(m=>m.date===d && m.type==="Dinner")?.name || this.t.unplanned}</option>`)}</select></label>
+        <button>${this.tr("Byt dage","Swap days")}</button>` : nothing}
+      <button type="button" @click=${()=>{this.day=undefined;}}>${this.t.close}</button></form></dialog>`;
+  }
+  private configure(section:"household"|"connection", body:unknown) {
+    void this.perform(async id=>{
+      if (section==="household") {const value=await this.api<Household>(section,body); if(id===this.run)this.household=value;}
+      else {const value=await this.api<Connection>(section,body); if(id===this.run){this.connection=value;this.provider=value.provider;
+        const field=this.shadowRoot?.querySelector<HTMLInputElement>("input[name=key]"); if(field)field.value="";}}
+      if(id===this.run)this.message=this.tr("Indstillingerne er gemt.","Settings saved.");
+    });
+  }
+  private member(action:"save"|"revoke"|"issue",member:Member) {
+    if (action!=="save" && !window.confirm(this.tr("Ændr adgangen for ","Change access for ")+member.name+"?")) return;
+    void this.perform(async id=>{
+      this.personalKey="";
+      if(action==="issue") {const value=await this.api<{token:string}>("member-token",{id:member.id});if(id===this.run)this.personalKey=value.token;}
+      else await this.api("members",{...member,revoke:action==="revoke"});
+      const value=await this.api<Membership>("members"); if(id===this.run){this.membership=value;this.message=this.tr("Adgangen er opdateret.","Access updated.");}
     });
   }
   private save(event:Event) {
@@ -191,20 +285,34 @@ class MealPlannerWorkspace extends LitElement {
     const data = this.next ? this.upcoming : this.week;
     const home = this.next && data ? Object.assign(Object.create(this.hass), {states:{...this.hass.states,
       [this.entity]:{state:String(data.meals.length),attributes:data}}}) : this.hass;
-    const t = this.t, admin = !!this.hass.user?.is_admin;
+    const t = this.t, admin = !!this.hass.user?.is_admin, plan=admin || this.rights.plan, edit=admin || this.rights.edit;
     return html`<nav>
       <button aria-pressed=${!this.next} ?disabled=${this.busy} @click=${() => this.selectWeek(false)}>${t.current}</button>
       <button aria-pressed=${this.next} ?disabled=${this.busy || !this.start} @click=${() => this.selectWeek(true)}>${t.next}</button></nav>
       ${this.start ? html`<div class="controls">
-        ${admin && data && !data.meals?.length ? html`<div class="generate"><label>${t.source}<select .value=${this.source} ?disabled=${this.busy}
+        ${plan && data ? html`<div class="generate"><label>${t.source}<select .value=${this.source} ?disabled=${this.busy}
           @change=${(e:Event) => this.source = (e.target as HTMLSelectElement).value}>
           <option value="library">${t.library}</option><option value="local">${t.agent}</option><option value="provider">${t.provider}</option><option value="auto">${t.auto}</option>
-        </select></label><button class="primary" ?disabled=${this.busy} @click=${this.generate}>${t.generate}</button></div>` : nothing}
+        </select></label><button class="primary" ?disabled=${this.busy} @click=${this.generate}>${data.meals?.length ? this.tr("Generér ugen igen","Regenerate week") : t.generate}</button></div>` : nothing}
         <div class="tools">
         <button ?disabled=${this.busy} aria-pressed=${this.section === "ingredients"} @click=${() => this.open("ingredients")}><ha-icon aria-hidden="true" icon="mdi:basket-outline"></ha-icon>${t.ingredients}</button>
-        ${admin ? html`<button ?disabled=${this.busy} aria-pressed=${this.section === "search"} @click=${() => this.open("search")}><ha-icon aria-hidden="true" icon="mdi:magnify"></ha-icon>${t.search}</button>
+        ${plan ? html`<button ?disabled=${this.busy} aria-pressed=${this.section === "search"} @click=${() => this.open("search")}><ha-icon aria-hidden="true" icon="mdi:magnify"></ha-icon>${t.search}</button>` : nothing}
+        ${edit ? html`
           <button ?disabled=${this.busy} aria-pressed=${this.section === "settings"} @click=${() => this.open("settings")}><ha-icon aria-hidden="true" icon="mdi:tune-variant"></ha-icon>${t.settings}</button>` : nothing}
+        ${([["household",this.tr("Husstand","Household"),edit],["connection",this.tr("AI-forbindelse","AI connection"),admin],
+          ["members",this.tr("Brugeradgang","User access"),admin],["manage",this.tr("Opskrifter og planer","Recipes and plans"),plan]] as const).map(([s,name,show])=>
+          show ? html`<button aria-pressed=${this.section===s} ?disabled=${this.busy} @click=${()=>this.open(s)}>${name}</button>` : nothing)}
       </div>
+      ${this.section==="connection" && this.connection ? aiForm(this.connection,this.provider,this.tr,v=>{this.provider=v;
+        const key=this.shadowRoot?.querySelector<HTMLInputElement>("input[name=key]"); if(key)key.value="";},b=>this.configure("connection",b),name=>
+        void this.perform(async id=>{const pair=await this.api<{url:string;token:string}>("worker",{name});if(id===this.run){this.personalKey=pair.token;this.workerUrl=pair.url;}}),
+        ()=>void this.perform(async id=>{await this.api("connection-test",{});if(id===this.run)this.message=this.tr("Modellen svarede. Forbindelsen virker.","The model responded. Connection verified.");})) : nothing}
+      ${this.section==="connection" && this.personalKey ? html`<p class="secret">${this.tr("Kopiér til agentens miljø","Copy to your worker environment")}<br>
+        MEALPLANNER_URL = <code>${this.workerUrl}</code><br>MEALPLANNER_TOKEN = <code>${this.personalKey}</code></p>` : nothing}
+      ${this.section==="household" && this.household ? householdForm(this.household,this.tr,this.hass.language,b=>this.configure("household",b)) : nothing}
+      ${this.section==="members" && this.membership ? usersForm(this.membership,this.tr,m=>this.member("save",m),m=>this.member("revoke",m),m=>this.member("issue",m)) : nothing}
+      ${this.section==="members" && this.personalKey ? html`<p class="secret">${this.tr("Kopiér nøglen nu","Copy the key now")} · <code>${this.personalKey}</code></p>` : nothing}
+      ${this.section==="manage" ? managementView(this.hass.language,edit,b=>this.api("manage",b)) : nothing}
       ${this.section === "ingredients" && this.items ? html`<section>${this.items.length ? this.ingredientList(this.items) : t.noIngredients}</section>` : nothing}
       ${this.section === "search" ? this.search() : nothing}
       ${this.section === "settings" ? this.preferences() : nothing}
@@ -212,8 +320,9 @@ class MealPlannerWorkspace extends LitElement {
         ${this.busy ? (this.generating ? t.planning : t.working) : this.message}
         ${this.error && this.needsKey ? html`<a href="/config/integrations/integration/mealplanner">${t.integration}</a>` : nothing}</p>` : nothing}</div>` : nothing}
       ${!this.next || data ? staticHtml`<${calendarTag}
-        .cardConfig=${guard([this.entity,this.heading], () => ({entity:this.entity,title:this.heading,calendar:true}))}
-        .hass=${home}></${calendarTag}>` : nothing}`;
+        @edit-day=${this.openDay} .cardConfig=${guard([this.entity,this.heading,plan], () => ({entity:this.entity,title:this.heading,calendar:true,edit_days:plan}))}
+        .hass=${home}></${calendarTag}>` : nothing}
+      ${this.day && data ? this.dayMenu(data) : nothing}`;
   }
 }
 

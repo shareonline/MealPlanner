@@ -1,0 +1,181 @@
+import {LitElement, css, html, nothing} from "lit";
+import {keyed} from "lit/directives/keyed.js";
+import {addDays, label, words} from "./model";
+
+type Api = (request:unknown)=>Promise<unknown>;
+interface Item {id:string; name?:string; startDate?:string; endDate?:string; status?:string; version:string}
+interface Page {items:Item[]; totalCount:number}
+interface Ingredient {name:string; quantity:number|null; unit:string; note?:string}
+interface Recipe extends Item {description:string; baseServings:number; preparationMinutes:number; cookingMinutes:number;
+  difficulty:string; nutritionPerServing:Record<string,number>; estimatedCostDkkPerServing?:number|null; seasonMonths:number[];tags:string[];favorite:boolean;rating?:number}
+interface Detail {recipe:Recipe; ingredients:Ingredient[]; steps:string[]}
+interface Slot {date:string; mealType:string; recipeId:string; revision?:number; servings:number; leftoverFrom?:string|null}
+interface Menu extends Item {meals:Slot[]}
+interface Check {name:string; ingredientKey:string; unit:string; quantity:number|null; checked:boolean}
+const units=["Gram","Kilogram","Millilitre","Litre","Piece","Teaspoon","Tablespoon","Pinch","ToTaste"];
+const kinds=["Breakfast","Lunch","Dinner","Snack"];
+const blankRecipe=():Detail=>({recipe:{id:"",version:"",name:"",description:"",baseServings:2,preparationMinutes:10,
+  cookingMinutes:15,difficulty:"Easy",nutritionPerServing:{calories:500,proteinGrams:40,carbohydrateGrams:0,fatGrams:0},seasonMonths:[],tags:[],favorite:false},
+  ingredients:[{name:"",quantity:1,unit:"Piece"}],steps:[""]});
+
+class Management extends LitElement {
+  static properties = {language:{attribute:false}, edit:{type:Boolean}, call:{attribute:false}, group:{state:true},
+    page:{state:true}, list:{state:true}, detail:{state:true}, menu:{state:true}, busy:{state:true}, message:{state:true}, checks:{state:true},stats:{state:true}};
+  language="da"; edit=false; call!:Api;
+  private group:"recipes"|"mealplans"="recipes"; private page=1; private term="";
+  private list?:Page; private detail?:Detail; private menu?:Menu; private choices:Item[]=[]; private checks?:Check[];
+  private stats?:Record<string,number>; private busy=false; private message=""; private failed=false;
+  static styles=css`:host{display:block;margin-top:1rem} *{box-sizing:border-box} form,.fields,.toolbar{display:flex;flex-wrap:wrap;gap:.65rem;align-items:end}
+    label{display:grid;gap:.3rem;flex:1 1 10rem} input,select,button,textarea{font:inherit;color:inherit;background:var(--card-background-color,Canvas);
+    padding:.5rem;border:1px solid var(--divider-color,#aaa);border-radius:8px;max-width:100%;min-height:40px} button{cursor:pointer}
+    button[aria-pressed=true]{font-weight:bold;text-decoration:underline} textarea{min-height:5rem} fieldset{margin:.75rem 0;border:1px solid var(--divider-color,#aaa);border-radius:8px;min-width:0}
+    .wide,.line{flex-basis:100%}.line{display:flex;gap:.4rem;flex-wrap:wrap;align-items:end;margin:.45rem 0}.line input{min-width:3rem}
+    .results{display:grid;gap:.3rem;margin:.75rem 0}.results button{text-align:start}.primary{background:var(--accent);color:var(--on-accent)}
+    [role=alert]{color:var(--error-color)}h3{margin-block:1rem .5rem}`;
+  private tr(da:string,en:string){return this.language==="en"?en:da;}
+  private async run(task:()=>Promise<void>){
+    if(this.busy)return;this.busy=true;this.message="";this.failed=false;
+    try{await task();}catch(e){this.failed=true;this.message=e instanceof Error?e.message:String(e);}finally{this.busy=false;}
+  }
+  private api<T>(method:string,resource:string,extra:Record<string,unknown>={}){
+    return this.call({method,resource,...extra}) as Promise<T>;
+  }
+  protected firstUpdated(){void this.run(()=>this.load());}
+  private async load(){
+    this.list=await this.api<Page>("GET",this.group,{params:{page:this.page,pageSize:15,...(this.group==="recipes" && this.term?{search:this.term}:{})}});
+  }
+  private reset(){this.detail=undefined;this.menu=undefined;this.checks=undefined;this.stats=undefined;}
+  private async recipeChoices(){
+    this.choices=[];
+    let page=1;
+    for(;;){const result=await this.api<Page>("GET","recipes",{params:{page,pageSize:100}});
+      this.choices.push(...result.items);if(this.choices.length>=result.totalCount || !result.items.length)break;page++;}
+  }
+  private async open(item:Item){
+    this.reset();
+    if(this.group==="recipes"){this.detail=await this.api<Detail>("GET","recipes/{id}",{id:item.id});return;}
+    const p=await this.api<Omit<Menu,"meals"> & {meals:(Slot & {recipe:{id:string;revision:number}})[]}>("GET","mealplans/{id}",{id:item.id});
+    this.menu={...p,meals:p.meals.map(m=>({...m,recipeId:m.recipe.id,revision:m.recipe.revision}))};
+    await this.recipeChoices();
+  }
+  private async removeRecord(item:Item){
+    if(!window.confirm(this.tr("Slet permanent?","Delete permanently?")))return;
+    await this.api("DELETE",this.group+"/{id}",{id:item.id,params:{version:item.version}});this.reset();await this.load();
+  }
+  private field(title:string,value:string|number,onInput:(v:string)=>void,type="text",required=false,min?:number){
+    return html`<label>${title}<input type=${type} .value=${String(value)} ?required=${required}
+      min=${min??nothing} step=${type==="number"?"any":nothing} @input=${(e:Event)=>onInput((e.target as HTMLInputElement).value)}></label>`;
+  }
+  private select(title:string,value:string,values:string[],onInput:(v:string)=>void,names?:string[]){
+    return html`<label>${title}<select @change=${(e:Event)=>onInput((e.target as HTMLSelectElement).value)}>
+      ${values.map((v,i)=>html`<option value=${v} ?selected=${v===value}>${names?.[i]??label(words(this.language),v)}</option>`)}</select></label>`;
+  }
+  private recipeEditor(d:Detail){
+    const r=d.recipe, t=words(this.language), tr=this.tr.bind(this);
+    if(!this.edit)return html`<h3>${r.name}</h3><p>${r.description}</p><ul>${d.ingredients.map(i=>html`<li>${i.name} · ${i.quantity} ${label(t,i.unit)}</li>`)}</ul><ol>${d.steps.map(s=>html`<li>${s}</li>`)}</ol>`;
+    const save=async()=>{
+      const saved=await this.api<Detail>(r.id?"PUT":"POST",r.id?"recipes/{id}":"recipes",{id:r.id,params:r.id?{version:r.version}:{},
+        body:{...r,ingredients:d.ingredients,steps:d.steps}});
+      this.detail=saved;await this.load();this.message=tr("Opskriften er gemt.","Recipe saved.");
+    };
+    return html`<h3>${r.id?tr("Redigér opskrift","Edit recipe"):tr("Ny opskrift","New recipe")}</h3>
+      <form @submit=${(e:Event)=>{e.preventDefault();void this.run(save);}}>
+      ${this.field(t.recipeName,r.name||"",v=>r.name=v,"text",true)}
+      <label class="wide">${tr("Beskrivelse","Description")}<textarea .value=${r.description} @input=${(e:Event)=>r.description=(e.target as HTMLTextAreaElement).value}></textarea></label>
+      ${this.field(t.servings,r.baseServings,v=>r.baseServings=Number(v),"number",true,1)}
+      ${this.field(t.prep+" (min)",r.preparationMinutes,v=>r.preparationMinutes=Number(v),"number",true,0)}
+      ${this.field(t.cook+" (min)",r.cookingMinutes,v=>r.cookingMinutes=Number(v),"number",true,0)}
+      ${this.select(tr("Sværhedsgrad","Difficulty"),r.difficulty,["Easy","Medium","Advanced"],v=>r.difficulty=v)}
+      ${(["calories","proteinGrams","carbohydrateGrams","fatGrams"] as const).map((k,i)=>this.field(
+        [t.calories+" (kcal)",t.protein+" (g)",t.carbs+" (g)",t.fat+" (g)"][i],r.nutritionPerServing[k]||0,v=>r.nutritionPerServing[k]=Number(v),"number",true,0))}
+      ${this.field(tr("Pris pr. portion (kr.)","Cost per serving (DKK)"),r.estimatedCostDkkPerServing??"",v=>r.estimatedCostDkkPerServing=v?Number(v):null,"number",false,0)}
+      ${this.field(tr("Mærkater, adskilt med komma","Comma-separated tags"),r.tags.join(", "),v=>r.tags=v.split(",").map(x=>x.trim()).filter(Boolean))}
+      ${this.field(tr("Sæsonmåneder (1–12, adskilt med komma)","Season months (1–12, comma-separated)"),r.seasonMonths.join(", "),v=>r.seasonMonths=v.split(",").filter(x=>x.trim()).map(Number))}
+      <fieldset class="wide"><legend>${t.ingredients}</legend>${d.ingredients.map((i,n)=>html`<div class="line">
+        ${this.field(tr("Ingrediens","Ingredient"),i.name,v=>i.name=v,"text",true)}
+        ${this.field(tr("Mængde","Quantity"),i.quantity??"",v=>i.quantity=v?Number(v):null,"number",i.unit!=="ToTaste",0.0001)}
+        ${this.select(tr("Enhed","Unit"),i.unit,units,v=>{i.unit=v;if(v==="ToTaste")i.quantity=null;this.requestUpdate();})}
+        ${this.field(tr("Note","Note"),i.note||"",v=>i.note=v)}
+        <button type="button" ?disabled=${d.ingredients.length===1} @click=${()=>{d.ingredients.splice(n,1);this.requestUpdate();}}>${tr("Fjern","Remove")}</button></div>`)}
+        <button type="button" @click=${()=>{d.ingredients.push({name:"",unit:"Piece",quantity:1});this.requestUpdate();}}>${tr("Tilføj ingrediens","Add ingredient")}</button></fieldset>
+      <label class="wide">${tr("Fremgangsmåde · ét trin pr. linje","Method · one step per line")}<textarea required .value=${d.steps.join("\n")}
+        @input=${(e:Event)=>d.steps=(e.target as HTMLTextAreaElement).value.split("\n")}></textarea></label>
+      <button class="primary">${tr("Gem opskrift","Save recipe")}</button></form>
+      ${r.id?html`<fieldset><legend>${tr("Bedømmelse og billede","Feedback and photo")}</legend>
+        <form @submit=${(e:SubmitEvent)=>{e.preventDefault();const f=new FormData(e.target as HTMLFormElement);void this.run(async()=>{
+          this.detail=await this.api<Detail>("PUT","recipes/{id}/feedback",{id:r.id,params:{version:r.version},body:{favorite:f.has("favorite"),rating:Number(f.get("rating"))||null}});});}}>
+          <label><input name="favorite" type="checkbox" .checked=${r.favorite}>${tr("Favorit","Favorite")}</label>
+          <label>${tr("Stjerner","Stars")}<select name="rating">${[0,1,2,3,4,5].map(i=>html`<option value=${i} ?selected=${(r.rating||0)===i}>${i||"–"}</option>`)}</select></label>
+          <button>${tr("Gem bedømmelse","Save feedback")}</button></form>
+        <label>${tr("Upload billede","Upload photo")}<input type="file" accept="image/*" @change=${(e:Event)=>{const file=(e.target as HTMLInputElement).files?.[0];if(file)void this.run(async()=>{
+          const bitmap=await createImageBitmap(file);const ratio=Math.min(1,1000/Math.max(bitmap.width,bitmap.height));
+          const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*ratio));canvas.height=Math.max(1,Math.round(bitmap.height*ratio));
+          canvas.getContext("2d")!.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
+          await this.api("PUT","recipes/{id}/image",{id:r.id,params:{version:r.version},file:canvas.toDataURL("image/jpeg",.75).split(",")[1]});await this.open(r);});}}></label>
+        ${["generate","remove"].map(action=>html`<button @click=${()=>void this.run(async()=>{
+          if(action==="remove"&&!confirm(tr("Fjern billedet?","Remove photo?")))return;
+          await this.api(action==="generate"?"POST":"DELETE",action==="generate"?"recipes/{id}/image/generate":"recipes/{id}/image",{id:r.id,params:{version:r.version}});await this.open(r);
+        })}>${action==="generate"?tr("Generér billede","Generate photo"):tr("Fjern billede","Remove photo")}</button>`)}</fieldset>
+        <button @click=${()=>void this.run(()=>this.removeRecord(r))}>${tr("Slet opskrift","Delete recipe")}</button>`:nothing}`;
+  }
+  private newSlot(date:string):Slot{return {date,mealType:"Dinner",recipeId:this.choices[0]?.id||"",servings:2};}
+  private planEditor(p:Menu){
+    const tr=this.tr.bind(this);
+    return html`<h3>${tr("Redigér plan","Edit plan")}</h3><form @submit=${(e:Event)=>{e.preventDefault();void this.run(async()=>{
+      const saved=await this.api<Item>(p.id?"PUT":"POST",p.id?"mealplans/{id}":"mealplans",{id:p.id,params:p.id?{version:p.version}:{},body:p});
+      await this.open(saved);await this.load();this.message=tr("Planen er gemt.","Plan saved.");});}}>
+      ${this.field(tr("Fra","From"),p.startDate!,v=>p.startDate=v,"date",true)}
+      ${this.field(tr("Til","To"),p.endDate!,v=>p.endDate=v,"date",true)}
+      ${this.select(tr("Status","Status"),p.status!,["Draft","Published"],v=>p.status=v,[tr("Udkast","Draft"),tr("Udgivet","Published")])}
+      ${p.meals.map((m,i)=>html`<fieldset class="line"><legend>${i+1}</legend>
+        ${this.field(tr("Dato","Date"),m.date,v=>m.date=v,"date",true)}
+        ${this.select(tr("Måltid","Meal"),m.mealType,kinds,v=>m.mealType=v)}
+        ${this.select(tr("Ret","Dish"),m.recipeId,this.choices.map(r=>r.id),v=>{m.recipeId=v;m.revision=undefined;},this.choices.map(r=>r.name||r.id))}
+        ${this.field(tr("Portioner","Servings"),m.servings,v=>m.servings=Number(v),"number",true,1)}
+        ${this.field(tr("Rester fra (valgfri)","Leftovers from (optional)"),m.leftoverFrom||"",v=>m.leftoverFrom=v||null,"date")}
+        <button type="button" @click=${()=>{p.meals.splice(i,1);this.requestUpdate();}}>${tr("Fjern","Remove")}</button></fieldset>`)}
+      <button type="button" @click=${()=>{p.meals.push(this.newSlot(p.startDate!));this.requestUpdate();}}>${tr("Tilføj måltid","Add meal")}</button>
+      <button class="primary">${tr("Gem plan","Save plan")}</button></form>
+      ${p.id?html`<div class="toolbar"><button @click=${()=>void this.run(async()=>{this.checks=await this.api("GET","mealplans/{id}/shopping-list",{id:p.id});})}>${tr("Indkøbsliste","Shopping list")}</button>
+      ${p.status==="Draft"?html`<button @click=${()=>void this.run(async()=>{await this.api("POST","mealplans/{id}/publish",{id:p.id,params:{version:p.version}});await this.open(p);await this.load();})}>${tr("Udgiv plan","Publish plan")}</button>`:nothing}
+      <button @click=${()=>void this.run(()=>this.removeRecord(p))}>${tr("Slet plan","Delete plan")}</button></div>`:nothing}
+      ${this.checks?.map(c=>html`<label><span><input type="checkbox" .checked=${c.checked} @change=${(e:Event)=>void this.run(async()=>{
+        const el=e.target as HTMLInputElement;try{await this.api("PUT","mealplans/{id}/shopping-list",{id:p.id,params:{version:p.version},body:{...c,checked:el.checked}});c.checked=el.checked;}finally{el.checked=c.checked;}
+      })}> ${c.name} · ${c.quantity} ${label(words(this.language),c.unit)}</span></label>`)}`;
+  }
+  protected render(){
+    const tr=this.tr.bind(this),rec=this.group==="recipes", today=new Date().toLocaleDateString("sv-SE");
+    return html`<fieldset ?disabled=${this.busy}><legend>${tr("Opskrifter og planer","Recipes and plans")}</legend>
+      <div class="toolbar">${(["recipes","mealplans"] as const).map(g=>html`<button aria-pressed=${g===this.group} @click=${()=>void this.run(async()=>{
+        this.group=g;this.term="";this.page=1;this.reset();await this.load();})}>${g==="recipes"?tr("Bibliotek","Library"):tr("Alle planer","All plans")}</button>`)}
+      ${(!rec||this.edit)?html`<button @click=${()=>void this.run(async()=>{this.reset();if(rec)this.detail=blankRecipe();else{await this.recipeChoices();this.menu={id:"",version:"",startDate:today,endDate:addDays(today,6),status:"Draft",meals:[this.newSlot(today)]};}})}>
+        ${rec?tr("Ny opskrift","New recipe"):tr("Ny plan","New plan")}</button>`:nothing}</div>
+      ${this.detail || this.menu ? html`<button @click=${()=>this.reset()}>‹ ${tr("Tilbage til listen","Back to list")}</button>
+        ${this.detail?keyed(this.detail,this.recipeEditor(this.detail)):this.planEditor(this.menu!)}`:html`
+      ${rec?html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();this.term=String(new FormData(e.target as HTMLFormElement).get("q"));this.page=1;void this.run(()=>this.load());}}>
+        <label>${tr("Søg i biblioteket","Search library")}<input type="search" name="q"></label><button>${tr("Søg","Search")}</button></form>
+      ${this.edit?html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();const description=String(new FormData(e.target as HTMLFormElement).get("brief"));
+        void this.run(async()=>{const r=await this.api<Recipe & {ingredients:Ingredient[];steps:string[]}>("POST","recipes/suggest",{body:{description:(this.language==="da"?"Skriv på dansk. ":"Write in English. ")+description}});
+        this.detail={recipe:{...blankRecipe().recipe,...r},ingredients:r.ingredients,steps:r.steps};});}}>
+        <label>${tr("Ønske til en ny AI-opskrift","Request an AI recipe")}<input name="brief" required></label><button>${tr("Foreslå opskrift","Suggest recipe")}</button></form>`:nothing}`:html`
+      <form @submit=${(e:SubmitEvent)=>{e.preventDefault();const f=new FormData(e.target as HTMLFormElement);void this.run(async()=>{
+        const startDate=String(f.get("from")),end=String(f.get("to"));if(end<startDate)throw Error(tr("Slutdato skal følge startdato.","Check the date range."));
+        if((e.submitter as HTMLButtonElement)?.value==="stats"){this.stats=await this.api("GET","mealplans/statistics",{params:{from:startDate,to:end}});return;}
+        const days=Math.round((Date.parse(end)-Date.parse(startDate))/86400000)+1;
+        const p=await this.api<Item>("POST","mealplans/generate",{body:{startDate,days,reuseLeftovers:f.has("leftovers"),useAi:f.has("ai"),budgetDkk:f.get("budget")?Number(f.get("budget")):null}});await this.open(p);await this.load();
+      });}}><label>${tr("Fra","From")}<input name="from" type="date" required .value=${today}></label><label>${tr("Til","To")}<input name="to" type="date" required .value=${addDays(today,6)}></label>
+      <label>${tr("Budget (kr.)","Budget (DKK)")}<input name="budget" type="number" step=".01" min="0"></label>
+      <label><input name="leftovers" type="checkbox">${tr("Brug rester","Use leftovers")}</label><label><input name="ai" type="checkbox">${tr("Lad AI vælge","Use AI selection")}</label>
+      <button value="draft">${tr("Generér udkast","Generate draft")}</button><button value="stats">${tr("Vis statistik","Show statistics")}</button></form>
+      ${this.stats?html`<p>${this.stats.meals} ${tr("måltider","meals")} · ${this.stats.servings} ${tr("portioner","servings")} · ${this.stats.averageCaloriesPerServing??"–"} kcal · ${this.stats.estimatedCostDkk??"–"} kr.</p>`:nothing}`}
+      <div class="results">${this.list?.items.map(i=>html`<button @click=${()=>void this.run(()=>this.open(i))}>${i.name||[i.startDate,i.endDate].join(" – ")} ${i.status==="Draft"?tr("· Udkast","· Draft"):""}</button>`)}</div>
+      ${this.list && !this.list.items.length?tr("Ingen resultater","No results"):nothing}
+      <div class="toolbar">${[-1,1].map(n=>html`<button ?disabled=${n<0?this.page<=1:this.page*15>=(this.list?.totalCount||0)} @click=${()=>void this.run(async()=>{this.page+=n;await this.load();})}>${n<0?tr("Forrige","Previous"):tr("Næste","Next")}</button>`)}</div>`}
+    </fieldset>${this.message||this.busy?html`<p role=${this.failed?"alert":"status"}>${this.busy?words(this.language).working:this.message}</p>`:nothing}`;
+  }
+}
+if(!customElements.get("mealplanner-management-v14"))customElements.define("mealplanner-management-v14",Management);
+export function managementView(language:string,edit:boolean,call:Api) {
+  return html`<mealplanner-management-v14 .language=${language} .edit=${edit} .call=${call}></mealplanner-management-v14>`;
+}
+

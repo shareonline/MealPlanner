@@ -49,6 +49,8 @@ Run `mealplanner` as root inside the container for the menu. The same operations
 
 Configuration and keys live in `/etc/mealplanner/appsettings.Production.json` and survive upgrades. Each local database upgrade saves a PostgreSQL custom-format dump to `/var/backups/mealplanner/before-update.dump`. Include the CT in your normal Proxmox backups. For an external database, schedule backups on its PostgreSQL server.
 
+The Home Assistant AI setup stores its provider configuration in PostgreSQL. The API encrypts its provider key with ASP.NET Core Data Protection. Include the service user's key ring under `/var/lib/mealplanner/.aspnet/DataProtection-Keys` in backups when moving to another container, or re-enter the provider key in MealPlanner after restoring.
+
 Switching databases selects an existing data set or initializes an empty one. To move existing plans, restore a PostgreSQL dump into the destination before switching. A failed application upgrade attempts to reactivate the previous binaries. Restoring database changes from a backup is a separate operator action.
 
 ### Recovery and diagnostics

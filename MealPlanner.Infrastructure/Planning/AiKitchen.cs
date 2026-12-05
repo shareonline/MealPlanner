@@ -6,9 +6,10 @@ using MealPlanner.Domain;
 
 namespace MealPlanner.Infrastructure.Planning;
 
-public sealed record AiOptions(string? Key, string? TextModel, string? ImageModel, string? ClaudeKey = null, string? ClaudeModel = null);
+public sealed record AiOptions(string? Key, string? TextModel, string? ImageModel, string? ClaudeKey = null, string? ClaudeModel = null, bool Local = false);
 
-public sealed class AiKitchen(HttpClient http, AiOptions options, HttpClient? claude = null)
+public sealed class AiKitchen(HttpClient http, AiOptions options, HttpClient? claude = null,
+    Func<CancellationToken, Task<AiKitchen?>>? configuredText = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -32,13 +33,21 @@ public sealed class AiKitchen(HttpClient http, AiOptions options, HttpClient? cl
     public Task<RecipeInput> SuggestRecipeAsync(string description, PlannerSettings settings, CancellationToken ct) =>
         ChatAsync<RecipeInput>(
             "Create one practical recipe. Return only a JSON object with name, description, baseServings, preparationMinutes, cookingMinutes, difficulty (Easy, Medium, Advanced), nutritionPerServing (calories, proteinGrams, carbohydrateGrams, fatGrams), tags (strings), ingredients (name, quantity, unit, optional note), steps (strings). Quantities cover baseServings. Units are Gram, Kilogram, Millilitre, Litre, Piece, Teaspoon, Tablespoon, Pinch or ToTaste. Only ToTaste uses null quantity. Nutrients are estimates per portion.",
-            new { description, settings.Servings, settings.MinCalories, settings.MaxCalories, settings.MinProtein, settings.MaxProtein, settings.Preferences, settings.PreferredIngredients }, ct);
+            new { description, defaultLanguage = "Danish unless the request asks for another language", settings.Servings, settings.MinCalories, settings.MaxCalories, settings.MinProtein, settings.MaxProtein, settings.Preferences, settings.PreferredIngredients }, ct);
 
     public Task<WeekRecipes> SuggestWeekAsync(string prompt, CancellationToken ct) =>
-        ChatAsync<WeekRecipes>(prompt, new { task = "Generate the seven dinners" }, ct);
+        ChatAsync<WeekRecipes>(prompt, new { task = "Generate the requested dinners" }, ct);
+
+    public async Task VerifyAsync(CancellationToken ct)
+    {
+        var result = await ChatAsync<Probe>("Return the JSON object {\"ok\":true}.", new { }, ct);
+        if (!result.Ok) throw InvalidResponse();
+    }
 
     private async Task<T> ChatAsync<T>(string instruction, object data, CancellationToken ct) where T : class
     {
+        if (configuredText is not null && await configuredText(ct) is { } configured)
+            return await configured.ChatAsync<T>(instruction, data, ct);
         if (TextProvider == "Anthropic")
         {
             if (claude is null) throw new PlannerException(503, "Configure the Claude text provider.");
@@ -74,6 +83,8 @@ public sealed class AiKitchen(HttpClient http, AiOptions options, HttpClient? cl
 
     public async Task<byte[]> ImageAsync(string name, string description, CancellationToken ct)
     {
+        if (configuredText is not null && await configuredText(ct) is { } configured && configured.HasImageModel)
+            return await configured.ImageAsync(name, description, ct);
         RequireModel(options.ImageModel);
         using var result = await PostAsync("images/generations", new
         {
@@ -87,9 +98,11 @@ public sealed class AiKitchen(HttpClient http, AiOptions options, HttpClient? cl
 
     private void RequireModel(string? model)
     {
-        if (string.IsNullOrWhiteSpace(model) || string.IsNullOrWhiteSpace(options.Key))
+        if (string.IsNullOrWhiteSpace(model) || (!options.Local && string.IsNullOrWhiteSpace(options.Key)))
             throw new PlannerException(503, "Configure an OpenAI API key and model to enable this feature.");
     }
+
+    private bool HasImageModel => !string.IsNullOrWhiteSpace(options.ImageModel);
 
     private async Task<JsonDocument> PostAsync(string path, object payload, CancellationToken ct, HttpClient? client = null)
     {
@@ -106,5 +119,6 @@ public sealed class AiKitchen(HttpClient http, AiOptions options, HttpClient? cl
     }
 
     private sealed record Selection(Guid[] Ids);
+    private sealed record Probe(bool Ok);
     private static PlannerException InvalidResponse() => new(502, "The generation provider returned an invalid response.");
 }

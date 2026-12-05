@@ -27,7 +27,9 @@ Copy the **API URL** and **Home Assistant read key** from the output. The URL wi
 2. Go to **Settings → Devices & services → Add integration → MealPlanner**. Enter the API URL. For planning, use the key printed by `mealplanner key show admin` inside the container. The pairing read key also works for viewing meals and ingredients.
 3. Open **MealPlanner** in the Home Assistant sidebar. Setup adds the menu entry and selects your weekly plan automatically.
 
-The sidebar shows all seven dates. As a Home Assistant administrator, select **This week** or **Next week**, choose a recipe source, and press **Generate week**. The first library plan can start from an empty database. **Ingredients** combines quantities across the displayed week. **Find recipes** searches the household library. **Preferences** sets the target percentages for chicken, pork, beef, fish and other dinners.
+The sidebar opens in Danish. Choose **English** at the top to switch languages. Select a weekday to find a different dinner, move meals to an empty date, or swap two days. **Generér ugen igen** replaces the week's dinners after confirmation. Other meal types are preserved. An edit checks the meals you saw before committing.
+
+Administrators use **AI-forbindelse** for OpenAI, Anthropic, a local OpenAI-compatible endpoint, or pairing a local Codex/Claude worker. **Brugeradgang** grants planning or editing rights to household users and issues personal API keys. **Husstand** configures portions, nutrition, time limits, week boundaries and scheduling. **Opskrifter og planer** manages the library, photos, drafts, published plans and shopping checklists.
 
 For an existing installation, run `mealplanner update` in the API container, update the integration under **Settings → Updates**, and restart Home Assistant. If you originally paired a read key, use **Reconfigure** on the MealPlanner integration to enter its admin key once. [Dashboard options and manual installation](ha-mealplanner/README.md)
 

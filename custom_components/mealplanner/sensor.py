@@ -52,5 +52,5 @@ class WeekSensor(MealEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         data = self.coordinator.data
-        return {"mealplanner_week": True, "today": data.today.isoformat(),
+        return {"mealplanner_week": True, "mealplanner_language": self.coordinator.config_entry.options.get("language", "da"), "today": data.today.isoformat(),
                 "start_date": data.start.isoformat(), "end_date": data.end.isoformat(), "meals": data.meals}

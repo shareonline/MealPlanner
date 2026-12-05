@@ -13,9 +13,16 @@ public sealed class PlannerDbContext(DbContextOptions<PlannerDbContext> options)
     public DbSet<PlannedMeal> PlannedMeals => Set<PlannedMeal>();
     public DbSet<ShoppingCheck> ShoppingChecks => Set<ShoppingCheck>();
     public DbSet<PlannerSettings> Settings => Set<PlannerSettings>();
+    public DbSet<KitchenConnection> KitchenConnections => Set<KitchenConnection>();
+    public DbSet<KitchenMember> KitchenMembers => Set<KitchenMember>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.ApplyConfigurationsFromAssembly(typeof(PlannerDbContext).Assembly);
+        var connection = model.Entity<KitchenConnection>();
+        connection.Property(c => c.Id).ValueGeneratedNever();
+        connection.Property(c => c.Version).IsConcurrencyToken();
+        connection.HasData(new KitchenConnection { Version = Guid.Parse("7d68133a-fd34-42c6-be94-471e67c34cc5") });
+        model.Entity<KitchenMember>().HasIndex(m => m.TokenHash).IsUnique();
     }
 }

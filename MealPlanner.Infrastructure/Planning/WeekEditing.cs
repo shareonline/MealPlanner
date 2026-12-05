@@ -1,0 +1,78 @@
+using System.Data;
+using System.ComponentModel.DataAnnotations;
+using MealPlanner.Application;
+using MealPlanner.Domain;
+using MealPlanner.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace MealPlanner.Infrastructure.Planning;
+
+public sealed record CalendarSlot(DateOnly Date, MealType Type, Guid Id, int Revision, int Servings, DateOnly? LeftoverFrom);
+public sealed record WeekEdit(string Action, [MaxLength(28)] CalendarSlot[] Expected, DateOnly? Date = null, DateOnly? Target = null,
+    string Source = "library", string Language = "da");
+
+public sealed class WeekEditing(PlannerDbContext db, PlanService plans)
+{
+    public async Task EditAsync(DateOnly start, WeekEdit edit,
+        Func<DateOnly,int, Dictionary<DateOnly,Guid>, CancellationToken, Task<MealInput[]>> generate, CancellationToken ct)
+    {
+        if (start.DayNumber > DateOnly.MaxValue.DayNumber - 6) throw PlannerException.Invalid("Ugyldig uge.");
+        var end = start.AddDays(6);
+        bool Inside(DateOnly? date) => date >= start && date <= end;
+        if (edit.Action is not ("week" or "day" or "swap") || (edit.Action != "week" && !Inside(edit.Date)) ||
+            (edit.Action == "swap" && (!Inside(edit.Target) || edit.Target == edit.Date)))
+            throw PlannerException.Invalid("Vælg en dato i den viste uge.");
+
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var periods = await db.MealPlans.AsNoTracking().Include(p => p.Meals)
+            .Where(p => p.Status == PlanStatus.Published && p.StartDate <= end && p.EndDate >= start)
+            .OrderBy(p => p.StartDate).ToListAsync(ct);
+        var original = periods.SelectMany(p => p.Meals)
+            .Select(m => new MealInput(m.Date, m.MealType, m.RecipeId, m.Servings, m.RecipeNumber, m.LeftoverFrom))
+            .ToDictionary(m => (m.Date, m.MealType));
+        var visible = original.Values.Where(m => Inside(m.Date)).Select(m =>
+            new CalendarSlot(m.Date, m.MealType, m.RecipeId, m.Revision!.Value, m.Servings, m.LeftoverFrom)).ToHashSet();
+        if (edit.Expected.Length != visible.Count || !visible.SetEquals(edit.Expected))
+            throw PlannerException.Conflict("Ugen er ændret. Hent ugeplanen igen.");
+        var updated = new Dictionary<(DateOnly, MealType), MealInput>(original);
+        if (edit.Action == "swap")
+        {
+            var a = edit.Date!.Value;
+            var b = edit.Target!.Value;
+            if (!original.Values.Any(m => m.Date == a)) throw PlannerException.Invalid("Vælg en dag med et måltid.");
+            DateOnly Move(DateOnly date) => date == a ? b : date == b ? a : date;
+            updated = original.Values.Select(m => m with {Date = Move(m.Date), LeftoverFrom = m.LeftoverFrom is {} d ? Move(d) : null})
+                .ToDictionary(m => (m.Date, m.MealType));
+        }
+        else
+        {
+            var excluded = visible.Where(m => m.Type == MealType.Dinner).ToDictionary(m => m.Date, m => m.Id);
+            var first = edit.Action == "week" ? start : edit.Date!.Value;
+            var meals = await generate(first, edit.Action == "week" ? 7 : 1, excluded, ct);
+            foreach (var m in meals) updated[(m.Date, m.MealType)] = m;
+        }
+        // Keep valid batches; a leftover moved before its cook day becomes an independent dinner.
+        MealInput[] Meals(DateOnly from, DateOnly to) => updated.Values.Where(m => m.Date >= from && m.Date <= to)
+            .Select(m => m.LeftoverFrom is {} d && (d < from || d >= m.Date || !updated.TryGetValue((d,m.MealType), out var cook) ||
+                cook.LeftoverFrom.HasValue || cook.RecipeId != m.RecipeId || cook.Revision != m.Revision) ? m with { LeftoverFrom = null } : m).ToArray();
+        foreach (var p in periods)
+        {
+            var meals = Meals(p.StartDate, p.EndDate);
+            var previous = original.Values.Where(m => m.Date >= p.StartDate && m.Date <= p.EndDate).ToHashSet();
+            if (!previous.SetEquals(meals))
+                await plans.SaveAsync(p.Id, p.Version, new() { StartDate=p.StartDate, EndDate=p.EndDate, Meals=meals }, ct);
+        }
+        // Fill uncovered stretches even when the displayed week spans multiple published plans.
+        for (int i = 0; i < 7; i++)
+        {
+            var from = start.AddDays(i);
+            if (periods.Any(p => p.StartDate <= from && from <= p.EndDate)) continue;
+            while (i < 6 && !periods.Any(p => p.StartDate == start.AddDays(i + 1))) i++;
+            var to = start.AddDays(i);
+            var meals = Meals(from, to);
+            if (meals.Length > 0) await plans.SaveAsync(null, default, new() { StartDate=from, EndDate=to, Meals=meals }, ct);
+        }
+        await tx.CommitAsync(ct);
+    }
+}
+

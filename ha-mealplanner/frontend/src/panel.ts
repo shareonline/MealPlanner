@@ -3,11 +3,12 @@ import {html as staticHtml} from "lit/static-html.js";
 import {panelName, workspaceTag} from "./elements";
 import "./workspace";
 import {repeat} from "lit/directives/repeat.js";
-import {weekEntities, words} from "./model";
+import {plannerLanguage, weekEntities, words} from "./model";
 import type {Hass} from "./model";
 
 class MealPlannerPanel extends LitElement {
-  static properties = {hass: {attribute: false}, narrow: {type: Boolean}};
+  static properties = {hass: {attribute: false}, narrow: {type: Boolean}, language: {state: true}};
+  private language?:string;
   hass?: Hass;
   narrow = false;
 
@@ -16,13 +17,20 @@ class MealPlannerPanel extends LitElement {
     header { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 16px;
       background: var(--app-header-background-color); color: var(--app-header-text-color); font-size: 20px; }
     main { display: grid; gap: 16px; max-width: 900px; margin: auto; padding: 16px; }
+    select {margin-inline-start:auto;color:inherit;background:var(--card-background-color);border:1px solid var(--divider-color);
+      border-radius:8px;font:inherit;font-size:.85rem;padding:6px}
   `;
 
   protected render() {
-    const hass = this.hass;
-    if (!hass) return nothing;
-    const entities = weekEntities(hass).sort();
-    return html`<header><ha-menu-button .hass=${hass} .narrow=${this.narrow}></ha-menu-button>MealPlanner</header>
+    if (!this.hass) return nothing;
+    const entities = weekEntities(this.hass).sort();
+    const language = this.language || plannerLanguage(this.hass.states[entities[0]]?.attributes.mealplanner_language);
+    const hass: Hass = Object.assign(Object.create(this.hass), {language});
+    return html`<header><ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>MealPlanner
+      <select aria-label=${language === "da" ? "Sprog" : "Language"} @change=${(e:Event) => {
+        this.language = (e.target as HTMLSelectElement).value;
+        localStorage.setItem("mealplanner-language", this.language);
+      }}><option value="da" ?selected=${language === "da"}>Dansk</option><option value="en" ?selected=${language === "en"}>English</option></select></header>
       <main>${entities.length ? repeat(entities, entity => entity, entity => {
         const title = entities.length > 1 ? hass.states[entity].attributes.friendly_name || entity : undefined;
         return staticHtml`<${workspaceTag} .entity=${entity} .heading=${title} .hass=${hass}></${workspaceTag}>`;

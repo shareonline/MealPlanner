@@ -1,6 +1,6 @@
 import {LitElement, html, nothing} from "lit";
 import {repeat} from "lit/directives/repeat.js";
-import {addDays, apiPath, label, number, prettyDate, weekEntities, words} from "./model";
+import {addDays, apiPath, label, number, plannerLanguage, prettyDate, weekEntities, words} from "./model";
 import type {CardConfig, Hass, Meal, RecipeDetail, Week} from "./model";
 import {styles} from "./styles";
 import {calendarName, panelName} from "./elements";
@@ -49,7 +49,7 @@ export class MealPlannerCard extends LitElement {
   private sameSlot(a: Meal, b: Meal) {
     return a.date === b.date && a.type === b.type && a.id === b.id && a.revision === b.revision;
   }
-  private get locale() { return this.home?.language || "en"; }
+  private get locale() { return plannerLanguage(this.config?.calendar ? this.home?.language : this.home?.states[this.config?.entity || ""]?.attributes.mealplanner_language); }
   private get t() { return words(this.locale); }
   private get dialog() { return this.shadowRoot?.querySelector("dialog"); }
 
@@ -86,7 +86,9 @@ export class MealPlannerCard extends LitElement {
         const date = addDays(data.start_date, i);
         const meals = data.meals.filter(m => m.date === date);
         return html`<tr aria-current=${date === data.today ? "date" : nothing}>
-          <th scope="row"><span class="weekday">${prettyDate(date, this.locale, {weekday:"long"})}</span>
+          <th scope="row">${this.config?.edit_days ? html`<button class="weekday" @click=${() =>
+            this.dispatchEvent(new CustomEvent("edit-day", {detail:date,bubbles:true,composed:true}))}>
+            ${prettyDate(date, this.locale, {weekday:"long"})} ✎</button>` : html`<span class="weekday">${prettyDate(date, this.locale, {weekday:"long"})}</span>`}
             <small>${prettyDate(date, this.locale, {day:"numeric",month:"short"})}</small></th>
           <td>${meals.length ? meals.map(m => html`<button @click=${() => this.openMeal(m)}>${m.name}
             <small>${label(this.t, m.type)}</small></button>`) : html`<span class="muted">${this.t.unplanned}</span>`}</td></tr>`;

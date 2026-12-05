@@ -59,3 +59,23 @@ public sealed class PlannerSettings
     public int[] ProteinWeights { get; set; } = [30, 20, 20, 15, 15];
     public bool ScheduleEnabled { get; set; }
 }
+
+public sealed class KitchenConnection
+{
+    public int Id { get; set; } = 1;
+    public Guid Version { get; set; }
+    public string Provider { get; set; } = "environment";
+    public string Model { get; set; } = "";
+    public string Endpoint { get; set; } = "";
+    public string ImageModel { get; set; } = "";
+    public bool? ScheduledAi { get; set; }
+    public string? ProtectedKey { get; set; }
+}
+
+public sealed class KitchenMember
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Role { get; set; } = "Reader";
+    public string? TokenHash { get; set; }
+}

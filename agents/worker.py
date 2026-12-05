@@ -13,7 +13,7 @@ from uuid import UUID
 from mealplanner_client import MealPlanner
 
 
-def generate(executable, agent, prompt):
+def generate(executable, agent, prompt, days=7):
     with tempfile.TemporaryDirectory(prefix="mealplanner-") as directory:
         output = Path(directory) / "week.json"
         if agent == "codex":
@@ -28,8 +28,8 @@ def generate(executable, agent, prompt):
         text = output.read_text(encoding="utf-8") if agent == "codex" else result.stdout
         text = text.strip().removeprefix("```json").removesuffix("```").strip()
         menu = json.loads(text)
-        if not isinstance(menu, dict) or not isinstance(menu.get("recipes"), list) or len(menu["recipes"]) != 7:
-            raise ValueError("Expected seven recipes.")
+        if not isinstance(menu, dict) or not isinstance(menu.get("recipes"), list) or len(menu["recipes"]) != days:
+            raise ValueError(f"Expected {days} recipes.")
         return menu
 
 
@@ -48,7 +48,7 @@ def main():
             if job:
                 path = "local-agent/" + str(UUID(job["id"]))
                 try:
-                    menu = generate(executable, args.agent, job["prompt"])
+                    menu = generate(executable, args.agent, job["prompt"], job.get("days", 7))
                     api.call("POST", path + "/complete", menu)
                 except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as err:
                     print(f"Week generation failed ({type(err).__name__}).", file=sys.stderr)

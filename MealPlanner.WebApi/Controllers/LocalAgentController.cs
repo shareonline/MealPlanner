@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace MealPlanner.WebApi.Controllers;
 
-[ApiController, Authorize(Policy = "Manage"), Route("api/local-agent")]
+[ApiController, Authorize(Policy = "Worker"), Route("api/local-agent")]
 public sealed class LocalAgentController(LocalKitchenAgent agent) : ControllerBase
 {
     [HttpPost("claim")]

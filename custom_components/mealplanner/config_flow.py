@@ -9,7 +9,7 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_API_TOKEN, CONF_URL
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig, TextSelector, TextSelectorConfig, TextSelectorType
 
 from .api import ApiError, InvalidAuth, PlannerClient, normalize_url
 from .const import DEFAULT_INTERVAL, DOMAIN, WEEKDAYS
@@ -87,8 +87,10 @@ class MealPlannerOptions(config_entries.OptionsFlowWithReload):
             return self.async_create_entry(data=user_input)
         options = self.config_entry.options
         return self.async_show_form(step_id="init", data_schema=vol.Schema({
+            vol.Required("language", default=options.get("language", "da")):
+                SelectSelector(SelectSelectorConfig(options=["da", "en"], translation_key="language")),
             vol.Required("interval", default=options.get("interval", DEFAULT_INTERVAL)):
                 vol.All(vol.Coerce(int), vol.Range(min=1, max=120)),
             vol.Required("week_start", default=options.get("week_start", "household")):
-                vol.In(("household", *WEEKDAYS)),
+                SelectSelector(SelectSelectorConfig(options=["household", *WEEKDAYS], translation_key="week_start")),
         }))

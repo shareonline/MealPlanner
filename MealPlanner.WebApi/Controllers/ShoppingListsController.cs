@@ -12,7 +12,7 @@ public sealed class ShoppingListsController(ShoppingService shopping) : Controll
     [HttpGet]
     public Task<IReadOnlyList<ShoppingItem>> Get(Guid id, CancellationToken ct) => shopping.ReadAsync(id, ct);
 
-    [HttpPut, Authorize(Policy = "Manage")]
+    [HttpPut, Authorize(Policy = "Plan")]
     public async Task<IActionResult> Check(Guid id, [FromQuery, BindRequired] Guid version, ShoppingUpdate input, CancellationToken ct)
     {
         await shopping.SetCheckedAsync(id, version, input, ct);

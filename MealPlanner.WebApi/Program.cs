@@ -5,6 +5,7 @@ using MealPlanner.Infrastructure.Planning;
 using MealPlanner.Infrastructure.Recipes;
 using MealPlanner.WebApi.Hosting;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 
@@ -24,6 +25,10 @@ builder.Services.AddScoped<ExampleWeekImporter>();
 builder.Services.AddScoped<RecipeImageService>();
 builder.Services.AddScoped<PlanService>();
 builder.Services.AddScoped<SettingsService>();
+builder.Services.AddDataProtection().SetApplicationName("MealPlanner");
+builder.Services.AddScoped<KitchenConfiguration>();
+builder.Services.AddHttpClient("ConfiguredKitchen", client => client.Timeout = TimeSpan.FromMinutes(3))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<GenerationService>();
 builder.Services.AddScoped<ShoppingService>();
 var ai = new AiOptions(config["OpenAI:ApiKey"], config["OpenAI:TextModel"], config["OpenAI:ImageModel"],
@@ -45,7 +50,8 @@ builder.Services.AddHttpClient("OpenAI", client =>
 builder.Services.AddScoped(sp =>
 {
     var clients = sp.GetRequiredService<IHttpClientFactory>();
-    return new AiKitchen(clients.CreateClient("OpenAI"), ai, clients.CreateClient("Anthropic"));
+    return new AiKitchen(clients.CreateClient("OpenAI"), ai, clients.CreateClient("Anthropic"),
+        sp.GetRequiredService<KitchenConfiguration>().TextClientAsync);
 });
 builder.Services.AddHostedService<WeeklyPlanner>();
 builder.Services.AddAuthentication("Bearer").AddScheme<TokenOptions, HouseholdAuthentication>("Bearer", o =>
@@ -54,8 +60,11 @@ builder.Services.AddAuthentication("Bearer").AddScheme<TokenOptions, HouseholdAu
     o.Reader = reader;
 });
 builder.Services.AddAuthorizationBuilder()
-    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
-    .AddPolicy("Manage", p => p.RequireRole("Admin"));
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireRole("Reader", "Planner", "Editor", "Admin").Build())
+    .AddPolicy("Manage", p => p.RequireRole("Admin"))
+    .AddPolicy("Plan", p => p.RequireRole("Admin", "Planner", "Editor"))
+    .AddPolicy("Worker", p => p.RequireRole("Admin", "Worker"))
+    .AddPolicy("Edit", p => p.RequireRole("Admin", "Editor"));
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddControllers().AddJsonOptions(o =>
