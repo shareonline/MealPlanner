@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import {createServer} from "node:http";
+import {readFile} from "node:fs/promises";
+import {after, before, test} from "node:test";
+import {chromium} from "playwright";
+
+const bundle = await readFile(new URL("../../../custom_components/mealplanner/www/mealplanner-card.js",import.meta.url));
+const image = Buffer.from("UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAwAAUAmJYwCdAIigAD+8U2tcXNkRRYYTA7AAAA=","base64");
+let browser, server, origin, requests = [], failRecipe = false;
+before(async () => {
+  server = createServer((req,res) => {
+    if (req.url === "/card.js") { res.setHeader("Content-Type","text/javascript"); return res.end(bundle); }
+    if (req.url.startsWith("/api/mealplanner/")) {
+      requests.push(req.url);
+      if (req.headers.authorization !== "Bearer test-ha-session") {res.writeHead(401); return res.end();}
+      if (req.url.endsWith("/recipe")) {
+        if (failRecipe) {res.writeHead(502); return res.end();}
+        res.setHeader("Content-Type","application/json");
+        return res.end(JSON.stringify({recipe:{name:"Supper",description:"A winter dinner",baseServings:2,preparationMinutes:10,
+          cookingMinutes:15,difficulty:"Easy",tags:[],nutritionPerServing:{calories:500,proteinGrams:40,carbohydrateGrams:50,fatGrams:10}},
+          ingredients:[{name:"Kartofler",quantity:250,unit:"Gram"},{name:"Salt",quantity:null,unit:"ToTaste"}],steps:["Cook and serve."]}));
+      }
+      res.setHeader("Content-Type","image/webp"); return res.end(image);
+    }
+    res.setHeader("Content-Type","text/html");
+    res.end('<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><script type="module" src="/card.js"></script><mealplanner-week-card></mealplanner-week-card>');
+  });
+  await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
+  origin = "http://127.0.0.1:" + server.address().port;
+  browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined});
+});
+after(async () => {await browser?.close(); await new Promise(resolve => server?.close(resolve));});
+
+async function setup(width, config = {}) {
+  const page = await browser.newPage({viewport:{width,height:900}});
+  await page.goto(origin);
+  await page.evaluate(async config => {
+    await customElements.whenDefined("mealplanner-week-card");
+    const card = document.querySelector("mealplanner-week-card");
+    const meal = {date:"2026-12-05",type:"Dinner",id:"a35f59ad-e075-4688-9d4c-9a4f158c6dd5",revision:2,version:"v1",image:true,
+      name:"Svinemørbrad med hasselbackkartofler",description:"Med grønne bønner",minutes:25,servings:2,cook_servings:4,leftover_from:null,
+      nutrition:{calories:500,proteinGrams:40,carbohydrateGrams:50,fatGrams:10}};
+    const meals = [meal,{...meal,date:"2026-12-06",name:"Chili con carne",revision:1}];
+    window.home = {language:"da",themes:{darkMode:false},states:{"sensor.household_week":{state:"2",
+      attributes:{mealplanner_week:true,today:meal.date,start_date:meal.date,end_date:"2026-12-11",meals}}},
+      fetchWithAuth:(url,opts) => fetch(url,{...opts,headers:{Authorization:"Bearer test-ha-session"}})};
+    card.setConfig({entity:"sensor.household_week",...config});
+    card.hass = window.home;
+  },config);
+  return page;
+}
+
+test("mobile dinner, real decoded photos, pinned recipe, batch-scaled ingredients and keyboard dismissal",async () => {
+  const page = await setup(320);
+  try {
+    await page.getByRole("heading",{name:"Svinemørbrad med hasselbackkartofler"}).waitFor();
+    await page.waitForFunction(() => [...document.querySelector("mealplanner-week-card").shadowRoot.querySelectorAll("mealplanner-photo")]
+      .every(p => p.shadowRoot.querySelector("img")?.naturalWidth === 16));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+    await page.getByRole("button",{name:/Vis opskrift/}).click();
+    await page.getByRole("dialog").getByText("500 g",{exact:true}).waitFor();
+    await page.getByRole("dialog").getByText("efter smag").waitFor();
+    await page.getByText("Cook and serve.").waitFor();
+    assert(requests.some(p => p.endsWith("/2/recipe")));
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({state:"detached"});
+    await page.getByRole("button",{name:/Chili con carne/}).click();
+    await page.getByRole("dialog").getByText("Kartofler").waitFor();
+    assert(requests.some(p => p.endsWith("/1/recipe")));
+  } finally {await page.close();}
+});
+
+test("tablet grid, error recovery, empty week and unavailable states",async () => {
+  const page = await setup(850,{layout:"grid",columns:3,highlight_today:false,show_images:false});
+  try {
+    assert.equal(await page.locator(".grid .row").count(),2);
+    assert.equal(await page.locator("mealplanner-photo").count(),0);
+    failRecipe = true;
+    await page.getByRole("button",{name:/Chili con carne/}).click();
+    await page.getByRole("alert").waitFor();
+    failRecipe = false;
+    await page.getByRole("button",{name:"Prøv igen"}).click();
+    await page.getByRole("dialog").getByText("Cook and serve.").waitFor();
+    await page.getByRole("button",{name:"Luk"}).click();
+    await page.evaluate(() => {
+      const current = window.home.states["sensor.household_week"];
+      const card = document.querySelector("mealplanner-week-card");
+      card.hass = {...window.home,themes:{darkMode:true},states:{"sensor.household_week":{state:"0",attributes:{...current.attributes,meals:[]}}}};
+    });
+    await page.getByText("Der er ingen måltider i denne uge.").waitFor();
+    assert(await page.locator("mealplanner-week-card").evaluate(el => el.hasAttribute("dark")));
+    await page.evaluate(() => {document.querySelector("mealplanner-week-card").hass = {...window.home, states:{"sensor.household_week":{state:"unavailable",attributes:{}}}};});
+    await page.getByRole("status").getByText("MealPlanner er utilgængelig.").waitFor();
+  } finally {failRecipe = false; await page.close();}
+});
+
+test("graphical editor emits dashboard config and picks a renamed week sensor",async () => {
+  const page = await setup(650);
+  try {
+    await page.evaluate(() => {
+      const type = customElements.get("mealplanner-week-card");
+      const editor = type.getConfigElement();
+      editor.hass = window.home;
+      editor.setConfig({type:"custom:mealplanner-week-card",...type.getStubConfig(window.home)});
+      editor.addEventListener("config-changed",e => window.edited = e.detail.config);
+      document.body.append(editor);
+    });
+    await page.getByLabel("Visning").selectOption("grid");
+    await page.getByLabel("Kolonner").selectOption("3");
+    await page.getByLabel("Billeder",{exact:true}).uncheck();
+    const config = await page.evaluate(() => window.edited);
+    assert.deepEqual(config,{type:"custom:mealplanner-week-card",entity:"sensor.household_week",layout:"grid",columns:3,show_images:false});
+  } finally {await page.close();}
+});

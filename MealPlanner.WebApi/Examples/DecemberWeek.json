@@ -1,0 +1,339 @@
+[
+  {
+    "name": "Svinemørbrad med hasselbackkartofler",
+    "description": "Med grønne bønner og champignonsauce.",
+    "baseServings": 2,
+    "preparationMinutes": 15,
+    "cookingMinutes": 45,
+    "difficulty": "Easy",
+    "nutritionPerServing": {
+      "calories": 550,
+      "proteinGrams": 48,
+      "carbohydrateGrams": 49,
+      "fatGrams": 18
+    },
+    "tags": [
+      "Weekend",
+      "HighProtein"
+    ],
+    "ingredients": [
+      {
+        "name": "Svinemørbrad",
+        "quantity": 350,
+        "unit": "Gram"
+      },
+      {
+        "name": "Kartofler",
+        "quantity": 450,
+        "unit": "Gram"
+      },
+      {
+        "name": "Grønne bønner",
+        "quantity": 200,
+        "unit": "Gram"
+      },
+      {
+        "name": "Champignon",
+        "quantity": 150,
+        "unit": "Gram"
+      },
+      {
+        "name": "Madlavningsfløde 4 %",
+        "quantity": 125,
+        "unit": "Millilitre"
+      },
+      {
+        "name": "Olie",
+        "quantity": 2,
+        "unit": "Teaspoon"
+      }
+    ],
+    "steps": [
+      "Varm ovnen til 210 °C. Skær tætte snit næsten igennem kartoflerne, pensl med halvdelen af olien og bag dem ca. 45 minutter, til de er møre.",
+      "Afpuds mørbraden, skær den i medaljoner og brun dem på begge sider i resten af olien. Steg dem færdige og lad dem hvile.",
+      "Steg champignoner i skiver på panden, tilsæt fløde og lad saucen simre. Kog bønnerne og servér med medaljoner og kartofler."
+    ]
+  },
+  {
+    "name": "Chili con carne med ris",
+    "description": "Mild chili med magert oksekød og kidneybønner.",
+    "baseServings": 2,
+    "preparationMinutes": 10,
+    "cookingMinutes": 25,
+    "difficulty": "Easy",
+    "nutritionPerServing": {
+      "calories": 550,
+      "proteinGrams": 40,
+      "carbohydrateGrams": 59,
+      "fatGrams": 15
+    },
+    "tags": [
+      "HighProtein"
+    ],
+    "ingredients": [
+      {
+        "name": "Hakket oksekød",
+        "quantity": 250,
+        "unit": "Gram"
+      },
+      {
+        "name": "Kidneybønner, drænet",
+        "quantity": 180,
+        "unit": "Gram"
+      },
+      {
+        "name": "Hakkede tomater",
+        "quantity": 400,
+        "unit": "Gram"
+      },
+      {
+        "name": "Løg",
+        "quantity": 1,
+        "unit": "Piece"
+      },
+      {
+        "name": "Ris",
+        "quantity": 100,
+        "unit": "Gram"
+      },
+      {
+        "name": "Paprika",
+        "quantity": 1,
+        "unit": "Teaspoon"
+      },
+      {
+        "name": "Spidskommen",
+        "quantity": 1,
+        "unit": "Teaspoon"
+      }
+    ],
+    "steps": [
+      "Kog risene efter pakkens anvisning.",
+      "Hak løget. Brun kødet i en gryde, tilsæt løg, paprika og spidskommen og steg videre et par minutter.",
+      "Tilsæt tomater og skyllede bønner. Lad chilien simre ca. 20 minutter og servér med ris."
+    ]
+  },
+  {
+    "name": "Rugbrød med æg og pålæg",
+    "description": "Med hamburgerryg, hytteost og sprøde agurkeskiver.",
+    "baseServings": 2,
+    "preparationMinutes": 5,
+    "cookingMinutes": 5,
+    "difficulty": "Easy",
+    "nutritionPerServing": {
+      "calories": 450,
+      "proteinGrams": 35,
+      "carbohydrateGrams": 43,
+      "fatGrams": 14
+    },
+    "tags": [
+      "RyeBread",
+      "Quick"
+    ],
+    "ingredients": [
+      {
+        "name": "Rugbrød",
+        "quantity": 4,
+        "unit": "Piece",
+        "note": "skiver"
+      },
+      {
+        "name": "Æg",
+        "quantity": 2,
+        "unit": "Piece"
+      },
+      {
+        "name": "Hamburgerryg",
+        "quantity": 120,
+        "unit": "Gram"
+      },
+      {
+        "name": "Hytteost",
+        "quantity": 150,
+        "unit": "Gram"
+      },
+      {
+        "name": "Agurk",
+        "quantity": 0.5,
+        "unit": "Piece"
+      }
+    ],
+    "steps": [
+      "Kog æggene til ønsket konsistens, afkøl og pil dem.",
+      "Fordel pålæg og hytteost på rugbrødet. Top med æg og agurk i skiver."
+    ]
+  },
+  {
+    "name": "Kylling i karry med ris",
+    "description": "En mild karryret med gulerødder.",
+    "baseServings": 2,
+    "preparationMinutes": 10,
+    "cookingMinutes": 15,
+    "difficulty": "Easy",
+    "nutritionPerServing": {
+      "calories": 550,
+      "proteinGrams": 45,
+      "carbohydrateGrams": 60,
+      "fatGrams": 13
+    },
+    "tags": [
+      "HighProtein"
+    ],
+    "ingredients": [
+      {
+        "name": "Kyllingebryst",
+        "quantity": 320,
+        "unit": "Gram"
+      },
+      {
+        "name": "Ris",
+        "quantity": 125,
+        "unit": "Gram"
+      },
+      {
+        "name": "Gulerødder",
+        "quantity": 180,
+        "unit": "Gram"
+      },
+      {
+        "name": "Løg",
+        "quantity": 1,
+        "unit": "Piece"
+      },
+      {
+        "name": "Karrypulver",
+        "quantity": 2,
+        "unit": "Teaspoon"
+      },
+      {
+        "name": "Madlavningsfløde 4 %",
+        "quantity": 150,
+        "unit": "Millilitre"
+      },
+      {
+        "name": "Olie",
+        "quantity": 1,
+        "unit": "Teaspoon"
+      }
+    ],
+    "steps": [
+      "Kog risene. Hak løg og skær gulerødderne i små tern og kyllingen i mundrette stykker.",
+      "Svits løg og karry i olien. Tilsæt kylling og brun den.",
+      "Tilsæt gulerødder, fløde og lidt vand. Lad det simre til kyllingen er gennemstegt og grøntsagerne møre. Servér med ris."
+    ]
+  },
+  {
+    "name": "Cremet pasta med kylling og ærter",
+    "description": "Med en let flødesauce.",
+    "baseServings": 2,
+    "preparationMinutes": 5,
+    "cookingMinutes": 15,
+    "difficulty": "Easy",
+    "nutritionPerServing": {
+      "calories": 550,
+      "proteinGrams": 45,
+      "carbohydrateGrams": 56,
+      "fatGrams": 15
+    },
+    "tags": [
+      "Quick",
+      "HighProtein"
+    ],
+    "ingredients": [
+      {
+        "name": "Pasta",
+        "quantity": 150,
+        "unit": "Gram"
+      },
+      {
+        "name": "Kyllingebryst",
+        "quantity": 300,
+        "unit": "Gram"
+      },
+      {
+        "name": "Ærter",
+        "quantity": 150,
+        "unit": "Gram"
+      },
+      {
+        "name": "Madlavningsfløde 4 %",
+        "quantity": 150,
+        "unit": "Millilitre"
+      },
+      {
+        "name": "Olie",
+        "quantity": 1,
+        "unit": "Teaspoon"
+      }
+    ],
+    "steps": [
+      "Kog pastaen. Tilsæt ærterne i det sidste minut og gem lidt kogevand.",
+      "Skær kyllingen i strimler og steg den gennemstegt i olien. Tilsæt fløde og lad det simre.",
+      "Vend pasta og ærter i saucen og justér konsistensen med kogevandet."
+    ]
+  },
+  {
+    "name": "Pitabrød med kyllingeshawarma",
+    "description": "Med sprød salat og yoghurtdressing.",
+    "baseServings": 2,
+    "preparationMinutes": 5,
+    "cookingMinutes": 10,
+    "difficulty": "Easy",
+    "nutritionPerServing": {
+      "calories": 500,
+      "proteinGrams": 40,
+      "carbohydrateGrams": 51,
+      "fatGrams": 14
+    },
+    "tags": [
+      "Quick",
+      "HighProtein"
+    ],
+    "ingredients": [
+      {
+        "name": "Pitabrød",
+        "quantity": 2,
+        "unit": "Piece"
+      },
+      {
+        "name": "Kyllingebryst",
+        "quantity": 300,
+        "unit": "Gram"
+      },
+      {
+        "name": "Shawarmakrydderi",
+        "quantity": 2,
+        "unit": "Teaspoon"
+      },
+      {
+        "name": "Salat",
+        "quantity": 80,
+        "unit": "Gram"
+      },
+      {
+        "name": "Tomat",
+        "quantity": 2,
+        "unit": "Piece"
+      },
+      {
+        "name": "Agurk",
+        "quantity": 0.5,
+        "unit": "Piece"
+      },
+      {
+        "name": "Yoghurt naturel",
+        "quantity": 100,
+        "unit": "Gram"
+      },
+      {
+        "name": "Olie",
+        "quantity": 1,
+        "unit": "Teaspoon"
+      }
+    ],
+    "steps": [
+      "Vend tynde strimler af kylling i krydderi og olie, og steg dem gennemstegte på en varm pande.",
+      "Snit grøntsagerne og lun brødene. Fyld dem med kylling, salat og yoghurt."
+    ]
+  }
+]

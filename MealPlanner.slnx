@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="MealPlanner.Domain/MealPlanner.Domain.csproj" />
+  <Project Path="MealPlanner.Application/MealPlanner.Application.csproj" />
+  <Project Path="MealPlanner.Infrastructure/MealPlanner.Infrastructure.csproj" />
+  <Project Path="MealPlanner.Tests/MealPlanner.Tests.csproj" />
+  <Project Path="MealPlanner.WebApi/MealPlanner.WebApi.csproj" />
+</Solution>

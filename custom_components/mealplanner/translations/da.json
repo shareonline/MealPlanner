@@ -1,0 +1,93 @@
+{
+  "title": "MealPlanner",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Forbind MealPlanner",
+        "description": "Brug adressen på din MealPlanner-server og dens læsetoken.",
+        "data": {
+          "url": "Serveradresse",
+          "api_token": "Læsetoken"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Opdater læsetoken",
+        "data": {
+          "api_token": "Nyt læsetoken"
+        }
+      },
+      "reconfigure": {
+        "title": "Forbind MealPlanner",
+        "description": "Brug adressen på din MealPlanner-server og dens læsetoken.",
+        "data": {
+          "url": "Serveradresse",
+          "api_token": "Læsetoken"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Angiv en HTTP- eller HTTPS-adresse.",
+      "invalid_auth": "Serveren afviste tokenet.",
+      "cannot_connect": "Kunne ikke hente indstillinger fra MealPlanner."
+    },
+    "abort": {
+      "already_configured": "Denne server er allerede konfigureret.",
+      "reauth_successful": "Tokenet er opdateret."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Madplan",
+        "data": {
+          "interval": "Opdateringsinterval i minutter",
+          "week_start": "Ugens første dag"
+        },
+        "data_description": {
+          "week_start": "Vælg household for at følge serverens indstilling."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "today": {
+        "name": "I dag"
+      },
+      "tomorrow": {
+        "name": "I morgen"
+      },
+      "week": {
+        "name": "Uge"
+      },
+      "today_calories": {
+        "name": "Kalorier i dag"
+      },
+      "today_protein": {
+        "name": "Protein i dag"
+      },
+      "today_cooking_time": {
+        "name": "Tilberedningstid i dag"
+      },
+      "average_calories": {
+        "name": "Gennemsnitlige kalorier"
+      },
+      "average_protein": {
+        "name": "Gennemsnitligt protein"
+      }
+    },
+    "calendar": {
+      "calendar": {
+        "name": "Madkalender"
+      }
+    },
+    "image": {
+      "image_today": {
+        "name": "I dag"
+      },
+      "image_tomorrow": {
+        "name": "I morgen"
+      }
+    }
+  }
+}

@@ -1,0 +1,159 @@
+import {LitElement, html, nothing} from "lit";
+import {repeat} from "lit/directives/repeat.js";
+import {apiPath, label, number, prettyDate, weekEntities, words} from "./model";
+import type {CardConfig, Hass, Meal, RecipeDetail, Week} from "./model";
+import {styles} from "./styles";
+import "./photo";
+import "./editor";
+
+export class MealPlannerCard extends LitElement {
+  static styles = styles;
+  private config?: CardConfig;
+  private home?: Hass;
+  private selected?: Meal;
+  private detail?: RecipeDetail;
+  private failed = false;
+  private request?: AbortController;
+
+  static getConfigElement() { return document.createElement("mealplanner-week-editor"); }
+  static getStubConfig(hass: Hass) { return {entity: weekEntities(hass)[0] || "sensor.mealplanner_week"}; }
+  getCardSize() { return 9; }
+  getGridOptions() { return {columns:12, rows:"auto", min_columns:4}; }
+
+  setConfig(config: CardConfig) {
+    if (!config.entity?.startsWith("sensor.")) throw new Error("Select the MealPlanner week sensor.");
+    if (config.layout && !["table","grid"].includes(config.layout)) throw new Error("Layout must be table or grid.");
+    if (config.columns !== undefined && (!Number.isInteger(config.columns) || config.columns < 1 || config.columns > 4))
+      throw new Error("Choose 1–4 columns.");
+    this.closeDialog();
+    this.config = {...config};
+    this.requestUpdate();
+  }
+  set hass(value: Hass) {
+    const old = this.home, entity = this.config?.entity || "";
+    this.home = value;
+    if (old?.states[entity] === value.states[entity] && old?.language === value.language &&
+        old?.themes?.darkMode === value.themes?.darkMode) return;
+    this.toggleAttribute("dark", !!value.themes?.darkMode);
+    const state = value.states[entity];
+    if (this.selected && (!state || state.state === "unavailable" ||
+        !state.attributes.meals?.some(m => this.sameSlot(m, this.selected!) && m.version === this.selected!.version &&
+          m.servings === this.selected!.servings && m.cook_servings === this.selected!.cook_servings))) this.closeDialog();
+    this.requestUpdate();
+  }
+  disconnectedCallback() { this.closeDialog(); super.disconnectedCallback(); }
+  private sameSlot(a: Meal, b: Meal) {
+    return a.date === b.date && a.type === b.type && a.id === b.id && a.revision === b.revision;
+  }
+  private get locale() { return this.home?.language || "en"; }
+  private get t() { return words(this.locale); }
+  private get dialog() { return this.shadowRoot?.querySelector("dialog"); }
+
+  private photo(m: Meal, full = false) {
+    if (this.config?.show_images === false) return nothing;
+    const path = m.image ? apiPath(this.config!.entity,m,full ? "image" : "thumbnail") : "";
+    return html`<mealplanner-photo .hass=${this.home} .path=${path} .version=${m.version} .alt=${m.name}></mealplanner-photo>`;
+  }
+  private metrics(m: Meal) {
+    const t = this.t, cfg = this.config!;
+    return html`<span class="metrics">
+      ${cfg.show_calories !== false ? html`<span>${number(m.nutrition.calories,this.locale)} kcal</span>` : nothing}
+      ${cfg.show_protein !== false ? html`<span>${number(m.nutrition.proteinGrams,this.locale)} g ${t.protein}</span>` : nothing}
+      ${cfg.show_cooking_time !== false ? html`<span>${m.minutes} ${t.time}</span>` : nothing}
+    </span>`;
+  }
+  private hero(m: Meal) {
+    return html`<section class="hero ${m.image && this.config!.show_images !== false ? "has-photo" : ""}">
+      ${m.image ? this.photo(m,true) : nothing}<div class="hero-copy"><div class="eyebrow">${this.t.tonight}</div>
+      <h2 class="dish-title">${m.name}</h2><p class="description">${m.description}</p>${this.metrics(m)}
+      ${this.config!.show_recipe_dialog !== false ? html`<button class="action" @click=${() => this.openMeal(m)}>${this.t.details} ↗</button>` : nothing}
+      </div></section>`;
+  }
+  private row(m: Meal) {
+    const cls = "row" + (this.config!.show_images === false ? " no-photo" : "");
+    const content = html`${this.photo(m)}<span><span class="row-label">${prettyDate(m.date,this.locale,{weekday:"short",day:"numeric",month:"short"})}
+      · ${label(this.t,m.type)}</span><span class="row-title">${m.name}</span>${this.metrics(m)}</span>`;
+    return this.config!.show_recipe_dialog === false ? html`<div class=${cls}>${content}</div>` :
+      html`<button class=${cls} @click=${() => this.openMeal(m)}>${content}<span class="arrow" aria-hidden="true">›</span></button>`;
+  }
+  private week(data: Week) {
+    const cfg = this.config!, t = this.t;
+    const hero = cfg.highlight_today === false ? undefined : data.meals.find(m => m.date === data.today && m.type === "Dinner");
+    const others = data.meals.filter(m => m !== hero);
+    const avg = (key: "calories" | "proteinGrams") => number(data.meals.reduce((sum,m) => sum + m.nutrition[key],0)/data.meals.length,this.locale);
+    return html`<header><h1>${cfg.title || t.title}</h1><span class="range">${prettyDate(data.start_date,this.locale,{day:"numeric",month:"short"})}
+      – ${prettyDate(data.end_date,this.locale,{day:"numeric",month:"short",year:"numeric"})}</span></header>
+      <div class="body">
+        ${hero ? this.hero(hero) : cfg.highlight_today !== false && data.meals.length ? html`<p class="empty">${t.none}</p>` : nothing}
+        ${others.length ? html`<h2 class="section-title">${t.week}</h2>
+          <div class="rows ${cfg.layout === "grid" ? "grid" : ""}" style=${"--mp-cols:" + (cfg.columns ?? 2)}>
+          ${repeat(others,m => m.date + m.type,m => this.row(m))}</div>` : nothing}
+        ${!data.meals.length ? html`<p class="empty">${t.empty}</p>` : nothing}
+        ${data.meals.length && (cfg.show_calories !== false || cfg.show_protein !== false) ? html`<footer class="summary">
+          <span>${t.average}</span>${cfg.show_calories !== false ? html`<strong>${avg("calories")} kcal</strong>` : nothing}
+          ${cfg.show_protein !== false ? html`<strong>${avg("proteinGrams")} g ${t.protein}</strong>` : nothing}</footer>` : nothing}
+      </div>`;
+  }
+  private async openMeal(meal: Meal) {
+    this.request?.abort();
+    const controller = this.request = new AbortController();
+    this.selected = meal; this.detail = undefined; this.failed = false; this.requestUpdate();
+    await this.updateComplete;
+    if (controller.signal.aborted || !this.isConnected) return;
+    if (this.dialog && !this.dialog.open) this.dialog.showModal();
+    try {
+      const response = await this.home!.fetchWithAuth(apiPath(this.config!.entity,meal,"recipe"), {signal:controller.signal});
+      if (!response.ok) throw new Error("Recipe unavailable");
+      const detail = await response.json() as RecipeDetail;
+      if (!controller.signal.aborted) this.detail = detail;
+    } catch { if (!controller.signal.aborted) this.failed = true; }
+    if (!controller.signal.aborted) this.requestUpdate();
+  }
+  private closeDialog() {
+    this.request?.abort();
+    this.dialog?.close();
+    if (this.selected) { this.selected = undefined; this.detail = undefined; this.requestUpdate(); }
+  }
+  private details(m: Meal, d: RecipeDetail) {
+    const t = this.t, r = d.recipe, portions = m.cook_servings || m.servings;
+    const n = r.nutritionPerServing;
+    return html`<p class="description">${r.description}</p>
+      <p class="meta">${t.serves} · ${m.servings}
+        ${m.cook_servings > m.servings ? html` · ${t.cookFor} ${m.cook_servings}` : nothing}
+        · ${t.prep} ${r.preparationMinutes} ${t.time} · ${t.cook} ${r.cookingMinutes} ${t.time} · ${label(t,r.difficulty)}</p>
+      ${m.leftover_from ? html`<p>${t.leftover} ${prettyDate(m.leftover_from,this.locale,{weekday:"long",month:"short",day:"numeric"})}</p>` : nothing}
+      <h3>${t.ingredients} · ${portions} ${t.servings}</h3>
+      <ul class="ingredients">${d.ingredients.map(i => html`<li><span>${i.name}${i.note ? html` <small class="muted">(${i.note})</small>` : nothing}</span>
+        <span class="amount">${i.quantity === null ? "" : number(i.quantity * portions / r.baseServings,this.locale,3)} ${label(t,i.unit)}</span></li>`)}</ul>
+      <h3>${t.method}</h3><ol>${d.steps.map(step => html`<li>${step}</li>`)}</ol>
+      <h3>${t.nutrition}</h3><div class="nutrients"><span>${t.calories} · ${number(n.calories,this.locale)} kcal</span>
+      <span>${t.show_protein} · ${number(n.proteinGrams,this.locale)} g</span>
+      <span>${t.carbs} · ${number(n.carbohydrateGrams,this.locale)} g</span><span>${t.fat} · ${number(n.fatGrams,this.locale)} g</span></div>`;
+  }
+  private modal(m: Meal) {
+    const t = this.t;
+    return html`<dialog aria-labelledby="recipe-title" class=${!m.image || this.config!.show_images === false ? "no-photo" : ""}
+      @cancel=${() => this.closeDialog()} @click=${(e: MouseEvent) => {if (e.target === this.dialog) {
+        const rect = this.dialog!.getBoundingClientRect();
+        if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) this.closeDialog();
+      }}}>
+      <div class="modal-head"><button class="close" autofocus aria-label=${t.close} @click=${this.closeDialog}>×</button></div>
+      ${m.image ? this.photo(m,true) : nothing}<div class="dialog-copy"><div class="eyebrow">${prettyDate(m.date,this.locale,{weekday:"long",month:"short",day:"numeric"})}</div>
+      <h2 id="recipe-title">${m.name}</h2>
+      ${this.detail ? this.details(m,this.detail) : this.failed ? html`<p role="alert">${t.failed}</p><button class="action" @click=${() => this.openMeal(m)}>${t.retry}</button>`
+        : html`<p role="status">${t.loading}</p>`}</div></dialog>`;
+  }
+  protected render() {
+    if (!this.config || !this.home) return nothing;
+    const state = this.home.states[this.config.entity], t = this.t;
+    const message = !state ? t.missing : state.state === "unavailable" ? t.offline :
+      !state.attributes.mealplanner_week ? t.missing : !Array.isArray(state.attributes.meals) ? t.preparing : "";
+    return html`<ha-card>${message ? html`<header><h1>${this.config.title || t.title}</h1></header><div class="body" role="status">${message}</div>` :
+      this.week(state.attributes as Week)}</ha-card>${this.selected ? this.modal(this.selected) : nothing}`;
+  }
+}
+if (!customElements.get("mealplanner-week-card")) customElements.define("mealplanner-week-card", MealPlannerCard);
+const catalog = (window as Window & {customCards?: {type:string;name:string;description:string;preview:boolean}[]});
+catalog.customCards ??= [];
+if (!catalog.customCards.some(card => card.type === "mealplanner-week-card"))
+  catalog.customCards.push({type:"mealplanner-week-card",name:"MealPlanner",description:"Today's dinner, the weekly menu and recipes.",preview:true});

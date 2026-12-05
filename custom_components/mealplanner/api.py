@@ -1,0 +1,99 @@
+"""Async client for the published MealPlanner controller contract."""
+
+from datetime import date
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from aiohttp import ClientError, ClientSession, ClientTimeout
+from yarl import URL
+
+
+class ApiError(Exception):
+    """The API was unreachable or its response could not be used."""
+
+
+class InvalidAuth(ApiError):
+    """Credentials were rejected."""
+
+
+class Missing(ApiError):
+    """The requested resource no longer exists."""
+
+
+def normalize_url(value: str) -> str:
+    """Accept an origin and optional deployment prefix, never embedded credentials."""
+    raw = value.strip()
+    parts = urlsplit(raw)
+    url = URL(raw)
+    if (url.scheme not in {"http", "https"} or not url.host or parts.username is not None
+            or parts.query or parts.fragment or "\\" in raw):
+        raise ValueError("Invalid API base URL")
+    return str(url).rstrip("/")
+
+
+class PlannerClient:
+    def __init__(self, session: ClientSession, url: str, token: str):
+        self.session = session
+        self.base = normalize_url(url)
+        self._token = token
+
+    async def _get(self, path, *, params=None, image=False):
+        try:
+            async with self.session.get(
+                f"{self.base}/api/{path}", params=params,
+                headers={"Authorization": f"Bearer {self._token}"},
+                timeout=ClientTimeout(total=15), allow_redirects=False,
+            ) as response:
+                if response.status in (401, 403):
+                    raise InvalidAuth("The API rejected the token")
+                if response.status == 404:
+                    raise Missing("Resource not found")
+                if response.status != 200:
+                    raise ApiError(f"MealPlanner returned HTTP {response.status}")
+                if image:
+                    if response.content_type != "image/webp":
+                        raise ApiError("Unexpected image format")
+                    return await response.read()
+                return await response.json()
+        except (ClientError, TimeoutError, ValueError) as err:
+            raise ApiError("Could not read the MealPlanner response") from err
+
+    async def settings(self):
+        data = await self._get("settings")
+        if not isinstance(data, dict) or not isinstance(data.get("timeZoneId"), str) or not data.get("weekStartsOn"):
+            raise ApiError("Invalid MealPlanner settings")
+        return data
+
+    async def meals(self, start: date, days: int):
+        rows = await self._get("mealplans/upcoming", params={"from": start.isoformat(), "days": days})
+        if not isinstance(rows, list):
+            raise ApiError("Expected a list of published meals")
+        try:
+            return [display_meal(row) for row in rows]
+        except (ValueError, KeyError, TypeError, AttributeError) as err:
+            raise ApiError("Invalid scheduled meal") from err
+
+    async def recipe(self, recipe_id: str, revision: int):
+        data = await self._get(f"recipes/{UUID(recipe_id)}", params={"revision": revision})
+        if (not isinstance(data, dict) or not isinstance(data.get("recipe"), dict)
+                or data["recipe"].get("id") != recipe_id or data["recipe"].get("revision") != revision
+                or not isinstance(data.get("ingredients"), list) or not isinstance(data.get("steps"), list)):
+            raise ApiError("Invalid recipe revision")
+        return data
+
+    async def image(self, recipe_id: str, thumbnail: bool):
+        return await self._get(f"recipes/{UUID(recipe_id)}/image",
+                               params={"thumbnail": str(thumbnail).lower()}, image=True)
+
+
+def display_meal(row):
+    """Only copy fields used by entities and cards. Construct all fetch URLs locally."""
+    recipe = row["recipe"]
+    return {
+        "date": date.fromisoformat(row["date"]).isoformat(), "type": row["mealType"],
+        "servings": row["servings"], "cook_servings": row["cookServings"], "leftover_from": row["leftoverFrom"],
+        "id": str(UUID(recipe["id"])), "revision": int(recipe["revision"]), "version": str(UUID(recipe["version"])),
+        "name": recipe["name"], "description": recipe["description"][:250],
+        "image": bool(recipe["imageUrl"]), "minutes": recipe["totalMinutes"],
+        "nutrition": recipe["nutritionPerServing"],
+    }

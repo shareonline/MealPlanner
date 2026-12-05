@@ -1,2 +1,114 @@
 # MealPlanner
-Used for meal planning
+
+MealPlanner is a controller-based ASP.NET Core 11 API for a household recipe library, meal calendar and shopping list. Home Assistant and administration clients share the same REST contract. PostgreSQL stores the recipes, their revisions, images, household preferences and meal plans.
+
+## Home Assistant
+
+The Home Assistant integration and its Lovelace card are bundled together. Start the API and PostgreSQL using the instructions below, then [install MealPlanner through HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=shareonline&repository=MealPlanner&category=integration). After restarting Home Assistant, add **MealPlanner** under **Settings → Devices & services** and enter the API address and read token.
+
+The card shows today's dinner and the week's meals with photos, nutrition, and recipes. See the [dashboard and installation guide](ha-mealplanner/README.md) for card options and manual setup.
+
+## Run locally
+
+Install the .NET 11 SDK and provide a PostgreSQL database. The commands below use PowerShell and Docker to start a fresh PostgreSQL 18 instance with a named data volume. If you have PostgreSQL already, set the connection string for that database and skip the Docker command.
+
+```powershell
+$dbPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+docker run --name mealplanner-postgres -d -p 127.0.0.1:5432:5432 -v mealplanner-data:/var/lib/postgresql -e POSTGRES_DB=mealplanner -e POSTGRES_USER=mealplanner -e "POSTGRES_PASSWORD=$dbPassword" postgres:18
+$env:ConnectionStrings__MealPlanner = "Host=127.0.0.1;Database=mealplanner;Username=mealplanner;Password=$dbPassword"
+$env:Authentication__AdminToken = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+$env:Authentication__ReadToken = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+$env:ASPNETCORE_ENVIRONMENT = 'Development'
+dotnet run --project MealPlanner.WebApi -- --import-example
+dotnet run --project MealPlanner.WebApi --urls http://localhost:5080
+```
+
+The optional import creates the six Danish dinners from 5–10 December 2026 in one transaction. Repeating the import returns the existing plan. Its ingredient quantities are for two people and its nutrition values are estimates per portion. Recipe images can be uploaded or generated after import.
+
+Open [Swagger UI](http://localhost:5080/swagger) in development and enter the admin token under **Authorize**. In the same PowerShell environment, this reads the plan and its shopping list.
+
+```powershell
+$headers = @{ Authorization = "Bearer $env:Authentication__ReadToken" }
+$plan = Invoke-RestMethod 'http://localhost:5080/api/mealplans/current?date=2026-12-05' -Headers $headers
+$plan.meals | Select-Object date, servings, @{n='Dinner';e={$_.recipe.name}}
+Invoke-RestMethod "http://localhost:5080/api/mealplans/$($plan.id)/shopping-list" -Headers $headers
+```
+
+For a hosted instance, keep the connection string and tokens in the service's secret configuration and expose the API over HTTPS. The admin token is required. The optional read token allows Home Assistant to fetch data and images. Each configured token must be distinct and at least 32 characters long. Home Assistant should fetch protected images server-side and serve them to its dashboard through its own authenticated proxy.
+
+## API
+
+The OpenAPI document at `/openapi/v1.json` describes request and response types. It requires a bearer token in production. All application endpoints require authentication. Mutations and AI requests require the admin token.
+
+| Resource | Operations |
+| --- | --- |
+| `/api/recipes` | Create or browse recipes. Filter by name search, exact tag or favorite and paginate with `page` and `pageSize`. |
+| `/api/recipes/{id}` | Read details, save a new revision or delete an unused recipe. Use `?revision=N` for historical ingredients and steps. |
+| `/api/recipes/{id}/feedback` | Set a household favorite and an optional 1–5 rating. |
+| `/api/recipes/{id}/image` | Upload a JPEG, PNG or WebP as multipart form field `file`, retrieve the WebP, or delete it. Use `?thumbnail=true` for the small version and `If-None-Match` for conditional reads. |
+| `/api/mealplans`, `/api/mealplans/{id}` | Create, list, read, replace and delete plans. Filter the list by `status` for drafts or published history. |
+| `/api/mealplans/{id}/meals/{date}/{mealType}` | Replace one scheduled dish or its serving count. Linked leftover meals follow a replacement dish. |
+| `/api/mealplans/current`, `today`, `tomorrow`, `upcoming` | Fetch the published plan, a day's dinner, or calendar entries. Current accepts `date`. Today and tomorrow accept `mealType`. Upcoming accepts `from`, `days` and `mealType`. Empty individual lookups return 404. |
+| `/api/mealplans/{id}/shopping-list` | Get combined quantities or PUT an item's checked state using its `ingredientKey` and `unit`. Changes to quantities reopen affected items. |
+| `/api/mealplans/generate`, `/api/mealplans/{id}/publish` | Create a draft from the library and publish it after review. |
+| `/api/mealplans/statistics?from=YYYY-MM-DD&to=YYYY-MM-DD` | Read published servings, cooking sessions, leftovers, recipe frequency, weighted nutrition and estimated cost for a date range. |
+| `/api/settings` | Read or change household time zone, serving count, planning week, food preferences, time and nutrition targets, and scheduled draft generation. |
+| `/api/recipes/suggest`, `/api/recipes/{id}/image/generate` | Request an editable AI recipe suggestion or generate and store a recipe image. POST the reviewed suggestion to `/api/recipes` to save it. |
+
+For changes to existing resources, send `?version=<guid>` using the version returned by the latest read. Recipe details hold it under `recipe.version`. Grocery check-offs use the plan version. A 409 indicates a stale version, a conflicting published period, or a recipe still referenced by a plan. The API returns Problem Details for validation and conflict responses.
+
+## Planning behavior
+
+Household defaults are Europe/Copenhagen, Saturday start, six dinners, two portions, 450–600 kcal and 35–50 g protein per portion. The weekday limit is 35 minutes and the weekend limit is 90. Calendar dates follow the household time zone, including daylight saving transitions.
+
+For example, POST the following to `/api/mealplans/generate` after populating the library.
+
+```json
+{
+  "startDate": "2026-12-12",
+  "days": 6,
+  "servings": 2,
+  "reuseLeftovers": true,
+  "preferSeasonal": true,
+  "favorSharedIngredients": true
+}
+```
+
+The generator filters by nutrition and cooking time, then ranks recipes using recent plans, shared ingredients between proposed dishes, favorite ingredients, seasonal months, ratings and favorites. The `RyeBread` tag supports the household's weekly rye-bread preference. With leftovers enabled, it pairs a cooking day with the next day's dinner. The cooking day exposes `cookServings` for both meals. Shopping totals count each served portion once.
+
+An optional `budgetDkk` requires eligible recipes to have an `estimatedCostDkkPerServing`. The generator reserves each cooking day's lowest eligible cost and spreads the remaining budget across cooking days. A 422 explains when the library cannot satisfy the hard limits. Missing prices produce a null cost estimate in reports. Plan averages are per scheduled meal. Date-range nutrition statistics weight each meal by servings.
+
+Enable `scheduleEnabled` in settings to create a draft the day before the configured week starts. The hosted service checks on startup and every 30 minutes while running. A database uniqueness constraint prevents duplicate scheduled drafts. Manual publication makes the plan visible on calendar endpoints.
+
+### Optional AI
+
+Set `OpenAI__ApiKey` and `OpenAI__TextModel` to enable recipe suggestions and `"useAi": true` in a plan-generation request. Select a model supporting Chat Completions JSON mode. The server validates suggestions and verifies every selected recipe against that day's eligible library. Set `OpenAI__ImageModel` to a GPT Image model supporting WebP output to enable image generation. Set `OpenAI__UseForScheduledPlans=true` to use AI for scheduled drafts. Leaving these settings unset runs the library planner locally. [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) · [Image generation](https://developers.openai.com/api/reference/resources/images/methods/generate)
+
+## Persistence and extension
+
+- **MealPlanner.Domain** defines the recipe, revision, ingredient, meal plan and household entities.
+- **MealPlanner.Application** defines the HTTP-independent contracts, validation and dinner-selection rules.
+- **MealPlanner.Infrastructure** contains the Npgsql DbContext, EF entity configurations, migrations, queries, image processing and generation provider.
+- **MealPlanner.WebApi** hosts MVC controllers, authentication, OpenAPI, Problem Details and the scheduled worker.
+- **MealPlanner.Tests** exercises the HTTP contract with the real PostgreSQL provider and migrations.
+
+Each scheduled meal references a specific recipe revision by composite foreign key. Its ingredients, instructions, nutrition and serving yield stay reproducible after library edits. Feedback and images belong to the reusable recipe. The ingredient catalog gives each ingredient a common identity. Measured quantities retain their units and precision. The shopping query scales quantities by recipe yield and merges compatible metric units.
+
+Published plans have a PostgreSQL date-range exclusion constraint. Drafts may overlap. The database enforces unique slots per date and meal type, references for leftover batches, and restricted deletion of scheduled recipes. EF concurrency tokens protect household settings, recipes and plans. Image bytes and thumbnails live in a separate table so catalog and calendar reads avoid transferring them. Database backups include both images and recipe history.
+
+Startup applies migrations by default. To run migrations separately, set `Database__ApplyMigrationsOnStartup=false` and run the pinned EF tool with the same connection string.
+
+```powershell
+dotnet tool restore
+dotnet ef database update --project MealPlanner.Infrastructure --startup-project MealPlanner.WebApi
+dotnet ef migrations has-pending-model-changes --project MealPlanner.Infrastructure --startup-project MealPlanner.WebApi
+```
+
+## Verification
+
+```powershell
+dotnet build MealPlanner.slnx -c Release
+dotnet test --solution MealPlanner.slnx -c Release
+```
+
+Tests start PostgreSQL 18 through Testcontainers when Docker is available. To use an existing test server, set `MEALPLANNER_TEST_POSTGRES` to a maintenance-database connection string whose role can create databases. The suite creates and removes its own uniquely named database. AI contract tests use local responses.

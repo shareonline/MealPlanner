@@ -1,0 +1,101 @@
+using System.Linq.Expressions;
+using MealPlanner.Application;
+using MealPlanner.Domain;
+using MealPlanner.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace MealPlanner.Infrastructure.Recipes;
+
+public sealed class RecipeService(PlannerDbContext db, TimeProvider clock)
+{
+    internal static readonly Expression<Func<RecipeRevision, RecipeCard>> Card = r => new RecipeCard(
+        r.RecipeId, r.Number, r.Recipe.Version, r.Name, r.Description, r.BaseServings, r.PreparationMinutes,
+        r.CookingMinutes, r.Difficulty, r.NutritionPerServing, r.Tags, r.EstimatedCostDkkPerServing, r.SeasonMonths, r.Recipe.Favorite, r.Recipe.Rating,
+        r.Recipe.Image == null ? null : "/api/recipes/" + r.RecipeId + "/image");
+
+    internal IQueryable<RecipeRevision> Latest => db.RecipeRevisions.AsNoTracking().Where(r => r.Number == r.Recipe.LatestNumber);
+
+    public async Task<Page<RecipeCard>> ListAsync(string? search, string? tag, bool? favorite, int page, int pageSize, CancellationToken ct)
+    {
+        var query = Latest;
+        if (!string.IsNullOrWhiteSpace(search))
+            query = query.Where(r => r.Name.ToLower().Contains(search.Trim().ToLower()));
+        if (!string.IsNullOrWhiteSpace(tag)) query = query.Where(r => r.Tags.Contains(tag));
+        if (favorite.HasValue) query = query.Where(r => r.Recipe.Favorite == favorite);
+        var count = await query.CountAsync(ct);
+        var items = await query.OrderBy(r => r.Name).ThenBy(r => r.RecipeId).Skip((page - 1) * pageSize)
+            .Take(pageSize).Select(Card).ToListAsync(ct);
+        return new(items, page, pageSize, count);
+    }
+
+    public async Task<RecipeDetail> ReadAsync(Guid id, int? revision, CancellationToken ct)
+    {
+        await using var tx = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct) : null;
+        var query = db.RecipeRevisions.AsNoTracking().Where(r => r.RecipeId == id &&
+            r.Number == (revision ?? r.Recipe.LatestNumber));
+        var card = await query.Select(Card).SingleOrDefaultAsync(ct) ?? throw PlannerException.Missing("Recipe revision");
+        var snapshot = db.RecipeRevisions.Where(r => r.RecipeId == id && r.Number == card.Revision);
+        var ingredients = await snapshot.SelectMany(r => r.Ingredients).OrderBy(i => i.Position)
+            .Select(i => new IngredientInput { Name = i.Ingredient.Name, Quantity = i.Quantity, Unit = i.Unit, Note = i.Note })
+            .ToListAsync(ct);
+        var steps = await snapshot.SelectMany(r => r.Steps).OrderBy(s => s.Position).Select(s => s.Instruction).ToListAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
+        return new(card, ingredients, steps);
+    }
+
+    internal async Task<Recipe> ForUpdateAsync(Guid id, Guid version, CancellationToken ct)
+    {
+        var recipe = await db.Recipes.FindAsync([id], ct) ?? throw PlannerException.Missing("Recipe");
+        if (recipe.Version != version) throw PlannerException.Conflict("The recipe changed. Reload its version.");
+        recipe.Version = Guid.NewGuid();
+        return recipe;
+    }
+
+    public async Task<RecipeDetail> SaveAsync(Guid? id, Guid version, RecipeInput input, CancellationToken ct)
+    {
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        var recipe = id is Guid key ? await ForUpdateAsync(key, version, ct) : new Recipe();
+        if (id is null) db.Add(recipe);
+        var revision = new RecipeRevision
+        {
+            Recipe = recipe, Number = ++recipe.LatestNumber, CreatedUtc = clock.GetUtcNow().UtcDateTime,
+            Name = input.Name.Trim(), Description = input.Description.Trim(), BaseServings = input.BaseServings,
+            PreparationMinutes = input.PreparationMinutes, CookingMinutes = input.CookingMinutes, Difficulty = input.Difficulty,
+            EstimatedCostDkkPerServing = input.EstimatedCostDkkPerServing, SeasonMonths = input.SeasonMonths.Distinct().Order().ToArray(),
+            NutritionPerServing = input.NutritionPerServing, Tags = input.Tags.Select(t => t.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+        };
+        var names = input.Ingredients.Select(i => i.Name.Trim()).DistinctBy(Key).OrderBy(Key, StringComparer.Ordinal);
+        foreach (var name in names)
+            await db.Database.ExecuteSqlAsync(
+                $"""INSERT INTO "Ingredients" ("Key", "Name") VALUES ({Key(name)}, {name}) ON CONFLICT ("Key") DO NOTHING""", ct);
+        revision.Ingredients.AddRange(input.Ingredients.Select((i, index) => new RecipeIngredient
+        {
+            Position = index + 1, IngredientKey = Key(i.Name), Quantity = i.Quantity, Unit = i.Unit, Note = i.Note?.Trim()
+        }));
+        revision.Steps.AddRange(input.Steps.Select((s, index) => new RecipeStep { Position = index + 1, Instruction = s.Trim() }));
+        db.Add(revision);
+        await db.SaveChangesAsync(ct);
+        var result = await ReadAsync(recipe.Id, revision.Number, ct);
+        if (tx is not null) await tx.CommitAsync(ct);
+        return result;
+    }
+
+    private static string Key(string name) => name.Trim().ToLowerInvariant();
+
+    public async Task<RecipeDetail> ReviewAsync(Guid id, Guid version, Feedback input, CancellationToken ct)
+    {
+        var recipe = await ForUpdateAsync(id, version, ct);
+        recipe.Favorite = input.Favorite;
+        recipe.Rating = input.Rating;
+        await db.SaveChangesAsync(ct);
+        return await ReadAsync(id, null, ct);
+    }
+
+    public async Task DeleteAsync(Guid id, Guid version, CancellationToken ct)
+    {
+        var recipe = await ForUpdateAsync(id, version, ct);
+        db.Remove(recipe);
+        await db.SaveChangesAsync(ct);
+    }
+}

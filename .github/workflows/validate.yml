@@ -1,0 +1,54 @@
+name: Validate MealPlanner
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "11.0.x"
+      - run: dotnet test --solution MealPlanner.slnx -c Release
+
+  integration:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        core: ["2026.3.0", "2026.12.0"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test HTTP client and week calculations
+        run: docker run --rm -v "$PWD:/src:ro" -w /src --entrypoint python ghcr.io/home-assistant/home-assistant:${{ matrix.core }} -m unittest discover -s ha-mealplanner/tests
+      - name: Boot Home Assistant and exercise the integration
+        run: docker run --rm -v "$PWD:/src:ro" -w /src --entrypoint python ghcr.io/home-assistant/home-assistant:${{ matrix.core }} ha-mealplanner/tests/smoke_core.py
+
+  dashboard:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ha-mealplanner/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "11.25.0"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: git diff --exit-code -- ../../custom_components/mealplanner/www
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test
+
+  hacs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hacs/action@main
+        with:
+          category: integration
+      - uses: home-assistant/actions/hassfest@master

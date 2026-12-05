@@ -1,0 +1,17 @@
+{
+  "domain": "mealplanner",
+  "name": "MealPlanner",
+  "codeowners": [
+    "@shareonline"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http"
+  ],
+  "documentation": "https://github.com/shareonline/MealPlanner/tree/main/ha-mealplanner",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/shareonline/MealPlanner/issues",
+  "version": "1.0.0"
+}

@@ -1,0 +1,93 @@
+{
+  "title": "MealPlanner",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect MealPlanner",
+        "description": "Enter your MealPlanner server address and its read token.",
+        "data": {
+          "url": "Server URL",
+          "api_token": "Read token"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Update read token",
+        "data": {
+          "api_token": "New read token"
+        }
+      },
+      "reconfigure": {
+        "title": "Connect MealPlanner",
+        "description": "Enter your MealPlanner server address and its read token.",
+        "data": {
+          "url": "Server URL",
+          "api_token": "Read token"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Enter an HTTP or HTTPS base URL.",
+      "invalid_auth": "The server rejected the token.",
+      "cannot_connect": "Could not read the settings from MealPlanner."
+    },
+    "abort": {
+      "already_configured": "This server is already configured.",
+      "reauth_successful": "Token updated."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Meal plan",
+        "data": {
+          "interval": "Poll interval in minutes",
+          "week_start": "First day of week"
+        },
+        "data_description": {
+          "week_start": "Choose household to follow the server setting."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "today": {
+        "name": "Today"
+      },
+      "tomorrow": {
+        "name": "Tomorrow"
+      },
+      "week": {
+        "name": "Week"
+      },
+      "today_calories": {
+        "name": "Today calories"
+      },
+      "today_protein": {
+        "name": "Today protein"
+      },
+      "today_cooking_time": {
+        "name": "Today cooking time"
+      },
+      "average_calories": {
+        "name": "Average calories"
+      },
+      "average_protein": {
+        "name": "Average protein"
+      }
+    },
+    "calendar": {
+      "calendar": {
+        "name": "Meal calendar"
+      }
+    },
+    "image": {
+      "image_today": {
+        "name": "Today"
+      },
+      "image_tomorrow": {
+        "name": "Tomorrow"
+      }
+    }
+  }
+}

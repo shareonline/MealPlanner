@@ -1,0 +1,88 @@
+using System.Net.Http.Headers;
+using System.Text.Json.Serialization;
+using MealPlanner.Infrastructure.Persistence;
+using MealPlanner.Infrastructure.Planning;
+using MealPlanner.Infrastructure.Recipes;
+using MealPlanner.WebApi.Hosting;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.OpenApi;
+
+var builder = WebApplication.CreateBuilder(args);
+var config = builder.Configuration;
+var connection = config.GetConnectionString("MealPlanner") ?? throw new InvalidOperationException("Set ConnectionStrings:MealPlanner.");
+var admin = config["Authentication:AdminToken"];
+var reader = config["Authentication:ReadToken"];
+if (string.IsNullOrWhiteSpace(admin) || admin.Length < 32 || (reader is not null && (reader.Length < 32 || reader == admin)))
+    throw new InvalidOperationException("Configure a unique admin token of at least 32 characters and optionally a distinct read token.");
+
+builder.Services.AddDbContext<PlannerDbContext>(o => o.UseNpgsql(connection));
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<RecipeService>();
+builder.Services.AddScoped<ExampleWeekImporter>();
+builder.Services.AddScoped<RecipeImageService>();
+builder.Services.AddScoped<PlanService>();
+builder.Services.AddScoped<SettingsService>();
+builder.Services.AddScoped<GenerationService>();
+builder.Services.AddScoped<ShoppingService>();
+var ai = new AiOptions(config["OpenAI:ApiKey"], config["OpenAI:TextModel"], config["OpenAI:ImageModel"]);
+builder.Services.AddSingleton(ai);
+builder.Services.AddHttpClient<AiKitchen>(client =>
+{
+    client.BaseAddress = new Uri("https://api.openai.com/v1/");
+    client.Timeout = TimeSpan.FromMinutes(3);
+    if (!string.IsNullOrWhiteSpace(ai.Key)) client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ai.Key);
+});
+builder.Services.AddHostedService<WeeklyPlanner>();
+builder.Services.AddAuthentication("Bearer").AddScheme<TokenOptions, HouseholdAuthentication>("Bearer", o =>
+{
+    o.Admin = admin;
+    o.Reader = reader;
+});
+builder.Services.AddAuthorizationBuilder()
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
+    .AddPolicy("Manage", p => p.RequireRole("Admin"));
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
+builder.Services.AddControllers().AddJsonOptions(o =>
+{
+    o.JsonSerializerOptions.RespectNullableAnnotations = true;
+    o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
+});
+builder.Services.AddOpenApi("v1", o => o.AddDocumentTransformer((doc, _, _) =>
+{
+    doc.Info.Title = "MealPlanner household API";
+    doc.Info.Version = "v1";
+    doc.Components ??= new();
+    doc.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+    doc.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme { Type = SecuritySchemeType.Http, Scheme = "bearer" };
+    doc.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("Bearer", doc)] = [] }];
+    return Task.CompletedTask;
+}));
+
+var app = builder.Build();
+if (config.GetValue("Database:ApplyMigrationsOnStartup", true))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<PlannerDbContext>().Database.MigrateAsync();
+}
+if (args.Contains("--import-example", StringComparer.Ordinal))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var id = await scope.ServiceProvider.GetRequiredService<ExampleWeekImporter>().ImportAsync(CancellationToken.None);
+    Console.WriteLine($"December 2026 meal plan: {id}");
+    return;
+}
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+if (app.Environment.IsDevelopment())
+    app.UseSwaggerUI(o => o.SwaggerEndpoint("/openapi/v1.json", "MealPlanner v1"));
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapControllers();
+var specification = app.MapOpenApi();
+if (app.Environment.IsDevelopment()) specification.AllowAnonymous();
+else specification.RequireAuthorization();
+await app.RunAsync();
+
+public partial class Program { }

@@ -1,0 +1,39 @@
+using MealPlanner.Application;
+using MealPlanner.Domain;
+using MealPlanner.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace MealPlanner.Infrastructure.Planning;
+
+public sealed class SettingsService(PlannerDbContext db, TimeProvider clock)
+{
+    public Task<PlannerSettings> ReadAsync(CancellationToken ct) => db.Settings.AsNoTracking().SingleAsync(ct);
+
+    public DateOnly Today(PlannerSettings settings) => DateOnly.FromDateTime(
+        TimeZoneInfo.ConvertTime(clock.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById(settings.TimeZoneId)).DateTime);
+
+    public async Task<DateOnly> TodayAsync(CancellationToken ct) => Today(await ReadAsync(ct));
+
+    public async Task<PlannerSettings> UpdateAsync(Guid version, SettingsInput input, CancellationToken ct)
+    {
+        var settings = await db.Settings.SingleAsync(ct);
+        if (settings.Version != version) throw PlannerException.Conflict("The preferences changed. Reload their version.");
+        settings.Version = Guid.NewGuid();
+        settings.TimeZoneId = input.TimeZoneId;
+        settings.WeekStartsOn = input.WeekStartsOn;
+        settings.Days = input.Days;
+        settings.Servings = input.Servings;
+        settings.MinCalories = input.MinCalories;
+        settings.MaxCalories = input.MaxCalories;
+        settings.MinProtein = input.MinProtein;
+        settings.MaxProtein = input.MaxProtein;
+        settings.WeekdayMinutes = input.WeekdayMinutes;
+        settings.WeekendMinutes = input.WeekendMinutes;
+        settings.Preferences = input.Preferences.Trim();
+        settings.RyeBreadDays = input.RyeBreadDays;
+        settings.PreferredIngredients = input.PreferredIngredients.Select(i => i.Trim().ToLowerInvariant()).Distinct().ToArray();
+        settings.ScheduleEnabled = input.ScheduleEnabled;
+        await db.SaveChangesAsync(ct);
+        return settings;
+    }
+}
