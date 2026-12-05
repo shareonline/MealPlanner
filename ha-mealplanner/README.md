@@ -4,6 +4,8 @@ A HACS integration and a bundled Lovelace card for the MealPlanner .NET API. The
 
 ## Install
 
+For Proxmox, use the [MealPlanner LXC installer](../deploy/proxmox/README.md) to deploy the API. Run `mealplanner pair` in the container for the address and read key requested during integration setup.
+
 **From this checkout** — Copy the [integration directory](../custom_components/mealplanner) into your Home Assistant configuration directory under `custom_components/mealplanner`. Restart Home Assistant and follow the setup steps below. The compiled dashboard module and brand icon are included.
 
 **Through HACS** — Open the [HACS installer for MealPlanner](https://my.home-assistant.io/redirect/hacs_repository/?owner=shareonline&repository=MealPlanner&category=integration), download **MealPlanner**, then restart Home Assistant. To add it manually, open HACS → ⋮ → **Custom repositories**, enter `https://github.com/shareonline/MealPlanner`, and select **Integration**. The download includes the Lovelace card. The MealPlanner API and PostgreSQL run separately.

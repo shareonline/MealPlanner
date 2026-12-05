@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Forbind MealPlanner",
-        "description": "Brug adressen på din MealPlanner-server og dens læsetoken.",
+        "description": "Indtast API-adressen og læsenøglen. Kør `mealplanner pair` i din MealPlanner-container for at vise begge.",
         "data": {
           "url": "Serveradresse",
           "api_token": "Læsetoken"
@@ -18,7 +18,7 @@
       },
       "reconfigure": {
         "title": "Forbind MealPlanner",
-        "description": "Brug adressen på din MealPlanner-server og dens læsetoken.",
+        "description": "Indtast API-adressen og læsenøglen. Kør `mealplanner pair` i din MealPlanner-container for at vise begge.",
         "data": {
           "url": "Serveradresse",
           "api_token": "Læsetoken"

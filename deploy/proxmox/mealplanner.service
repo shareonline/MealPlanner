@@ -1,0 +1,21 @@
+[Unit]
+Description=MealPlanner household API
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=mealplanner
+Group=mealplanner
+WorkingDirectory=/etc/mealplanner
+ExecStart=/opt/mealplanner/current/api/MealPlanner.WebApi
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=ASPNETCORE_URLS=http://0.0.0.0:5080
+Environment=HOME=/var/lib/mealplanner
+StateDirectory=mealplanner
+UMask=0077
+NoNewPrivileges=true
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

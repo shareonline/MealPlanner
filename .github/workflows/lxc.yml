@@ -1,0 +1,51 @@
+name: Proxmox LXC
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "11.0.x"
+      - name: Validate installer scripts
+        run: |
+          bash -n deploy/proxmox/create-lxc.sh
+          shellcheck deploy/proxmox/{create-lxc,package}.sh
+          python3 -W error -m py_compile deploy/proxmox/mealplanner-admin.py
+          sudo bash deploy/proxmox/tests/host.sh
+      - run: bash deploy/proxmox/package.sh "$RUNNER_TEMP/mealplanner-release"
+      - name: Exercise install, keys, databases and upgrades with Debian systemd
+        run: bash deploy/proxmox/tests/smoke.sh "$RUNNER_TEMP/mealplanner-release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mealplanner-linux-x64
+          path: ${{ runner.temp }}/mealplanner-release/
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mealplanner-linux-x64
+          path: assets
+      - name: Publish stable installer and API archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(jq -r .version custom_components/mealplanner/manifest.json)"
+          gh release create "$GITHUB_REF_NAME" assets/mealplanner-admin.py assets/mealplanner-linux-x64.tar.gz --verify-tag --title "MealPlanner $GITHUB_REF_NAME" --generate-notes --latest

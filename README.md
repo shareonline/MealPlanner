@@ -4,6 +4,8 @@ MealPlanner is a controller-based ASP.NET Core 11 API for a household recipe lib
 
 ## Home Assistant
 
+On Proxmox VE, the [LXC setup helper](deploy/proxmox/README.md) creates a container with the API and PostgreSQL together. Advanced setup can use an existing PostgreSQL server. Run `mealplanner pair` inside the container to get the URL and read key for Home Assistant.
+
 The Home Assistant integration and its Lovelace card are bundled together. Start the API and PostgreSQL using the instructions below, then [install MealPlanner through HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=shareonline&repository=MealPlanner&category=integration). After restarting Home Assistant, add **MealPlanner** under **Settings → Devices & services** and enter the API address and read token.
 
 The card shows today's dinner and the week's meals with photos, nutrition, and recipes. See the [dashboard and installation guide](ha-mealplanner/README.md) for card options and manual setup.

@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Connect MealPlanner",
-        "description": "Enter your MealPlanner server address and its read token.",
+        "description": "Enter the API address and read key. On a MealPlanner LXC, run `mealplanner pair` in the container to show both.",
         "data": {
           "url": "Server URL",
           "api_token": "Read token"
@@ -18,7 +18,7 @@
       },
       "reconfigure": {
         "title": "Connect MealPlanner",
-        "description": "Enter your MealPlanner server address and its read token.",
+        "description": "Enter the API address and read key. On a MealPlanner LXC, run `mealplanner pair` in the container to show both.",
         "data": {
           "url": "Server URL",
           "api_token": "Read token"

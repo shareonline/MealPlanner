@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for a stable MealPlanner release each night
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
