@@ -12,12 +12,14 @@ For Proxmox, use the [MealPlanner LXC installer](../deploy/proxmox/README.md) to
 
 1. Under **Settings → Devices & services → Add integration**, select **MealPlanner**.
 2. Enter the MealPlanner server's base URL, such as `https://meals.example.org`, and its read token (`Authentication__ReadToken` on the API). Include any deployment path prefix. The integration appends `/api`.
-3. Reload the dashboard browser tab. In the card picker, select **MealPlanner** and choose the week sensor. The integration registers the JavaScript module automatically.
+3. Open **MealPlanner** in the sidebar. Setup registers the page automatically, including when an existing installation starts after an update. The page shows one weekly plan for each MealPlanner week sensor your account can access.
 4. To change the polling interval or the first day of the week, use the integration's **Configure** action. **Reconfigure** updates the server address and credentials while keeping entity identities.
 
 The server must be reachable from Home Assistant. HTTPS deployments use normal certificate verification. The frontend fetches protected photos and recipes through authenticated Home Assistant routes. The MealPlanner token stays in the server-side config entry.
 
 ## Dashboard
+
+To show the same plan on another dashboard, choose **Edit dashboard → Add card → MealPlanner** and select the week sensor, or use this YAML.
 
 ```yaml
 type: custom:mealplanner-week-card

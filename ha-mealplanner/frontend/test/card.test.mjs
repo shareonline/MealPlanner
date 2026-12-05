@@ -112,3 +112,38 @@ test("graphical editor emits dashboard config and picks a renamed week sensor",a
     assert.deepEqual(config,{type:"custom:mealplanner-week-card",entity:"sensor.household_week",layout:"grid",columns:3,show_images:false});
   } finally {await page.close();}
 });
+
+test("sidebar discovers visible plans and preserves an open recipe across state updates", async () => {
+  const page = await setup(390);
+  try {
+    await page.evaluate(() => {
+      const panel = document.createElement("mealplanner-panel");
+      document.querySelector("mealplanner-week-card").replaceWith(panel);
+      panel.hass = {...window.home, states: {}};
+      panel.narrow = true;
+    });
+    await page.getByRole("status").getByText("Ingen ugesensor fra MealPlanner er tilgængelig.").waitFor();
+    await page.evaluate(() => { document.querySelector("mealplanner-panel").hass = window.home; });
+    await page.getByRole("button", {name: /Vis opskrift/}).click();
+    await page.getByRole("dialog").getByText("Cook and serve.").waitFor();
+    await page.evaluate(() => {
+      document.querySelector("mealplanner-panel").hass = {...window.home, states: {...window.home.states}};
+    });
+    assert(await page.getByRole("dialog").isVisible());
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => {
+      const week = window.home.states["sensor.household_week"];
+      document.querySelector("mealplanner-panel").hass = {...window.home, states: {
+        "sensor.household_week": week,
+        "sensor.cabin": {...week, attributes: {...week.attributes, friendly_name: "Sommerhus"}},
+        "binary_sensor.meal_reminder": {state: "on", attributes: {mealplanner_week: true}},
+        "sensor.temperature": {state: "22", attributes: {}}
+      }};
+    });
+    await page.getByRole("heading", {name: "Sommerhus"}).waitFor();
+    assert.equal(await page.locator("mealplanner-week-card").count(), 2);
+    await page.evaluate(() => { document.querySelector("mealplanner-panel").hass = window.home; });
+    await page.getByRole("heading", {name: "Sommerhus"}).waitFor({state: "detached"});
+    assert.equal(await page.locator("mealplanner-week-card").count(), 1);
+  } finally { await page.close(); }
+});

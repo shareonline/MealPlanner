@@ -25,9 +25,9 @@ Copy the **API URL** and **Home Assistant read key** from the output. The URL wi
 
 1. [Open MealPlanner in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=shareonline&repository=MealPlanner&category=integration), select **Download**, and restart Home Assistant.
 2. Go to **Settings → Devices & services → Add integration → MealPlanner**. Enter the API URL and read key from the pairing command.
-3. Refresh your browser, open your dashboard, and choose **Edit dashboard → Add card → MealPlanner**. Select the MealPlanner week sensor.
+3. Open **MealPlanner** in the Home Assistant sidebar. Setup adds the menu entry and selects your weekly plan automatically.
 
-The Lovelace card comes with the integration. Once you publish a meal plan, it shows the week's meals and highlights today's dinner. [Dashboard options and manual installation](ha-mealplanner/README.md)
+Once you publish a meal plan, the sidebar page shows the week's meals and highlights today's dinner. You can also add the bundled MealPlanner card to any dashboard. [Dashboard options and manual installation](ha-mealplanner/README.md)
 
 ## Run locally
 

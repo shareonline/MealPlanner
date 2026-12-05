@@ -5,6 +5,7 @@ import type {CardConfig, Hass, Meal, RecipeDetail, Week} from "./model";
 import {styles} from "./styles";
 import "./photo";
 import "./editor";
+import "./panel";
 
 export class MealPlannerCard extends LitElement {
   static styles = styles;
@@ -19,6 +20,8 @@ export class MealPlannerCard extends LitElement {
   static getStubConfig(hass: Hass) { return {entity: weekEntities(hass)[0] || "sensor.mealplanner_week"}; }
   getCardSize() { return 9; }
   getGridOptions() { return {columns:12, rows:"auto", min_columns:4}; }
+
+  set cardConfig(config: CardConfig) { this.setConfig(config); }
 
   setConfig(config: CardConfig) {
     if (!config.entity?.startsWith("sensor.")) throw new Error("Select the MealPlanner week sensor.");

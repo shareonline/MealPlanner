@@ -27,7 +27,7 @@ export interface CardConfig {
   show_recipe_dialog?: boolean; highlight_today?: boolean;
 }
 export function weekEntities(hass: Hass) {
-  return Object.keys(hass.states).filter(id => hass.states[id].attributes.mealplanner_week);
+  return Object.keys(hass.states).filter(id => id.startsWith("sensor.") && hass.states[id].attributes.mealplanner_week === true);
 }
 export function apiPath(entity: string, meal: Meal, kind: string) {
   return "/api/mealplanner/" + [entity, meal.id, String(meal.revision), kind].map(encodeURIComponent).join("/");
@@ -41,7 +41,7 @@ export function number(value: number, locale: string, digits = 1) {
 const en = {
   title:"Meal plan", tonight:"Today's dinner", week:"This week's meals", average:"Average per meal",
   none:"No dinner planned for today.", empty:"No meals planned for this week.", offline:"MealPlanner is unavailable.",
-  missing:"Select a MealPlanner week sensor in the card settings.", close:"Close", retry:"Try again",
+  noWeek:"No MealPlanner week sensor is available.", missing:"Select a MealPlanner week sensor in the card settings.", close:"Close", retry:"Try again",
   details:"View recipe", loading:"Loading recipe…", failed:"The recipe could not be loaded.",
   ingredients:"Ingredients", method:"Method", nutrition:"Nutrition per serving", servings:"servings",
   cookFor:"Cook for", serves:"Serves", prep:"Prep", cook:"Cooking", protein:"protein", carbs:"Carbohydrate", fat:"Fat",
@@ -55,7 +55,7 @@ const en = {
 const da: typeof en = {
   title:"Madplan", tonight:"Dagens aftensmad", week:"Ugens måltider", average:"Gennemsnit pr. måltid",
   none:"Ingen aftensmad planlagt i dag.", empty:"Der er ingen måltider i denne uge.", offline:"MealPlanner er utilgængelig.",
-  missing:"Vælg en ugesensor fra MealPlanner i kortets indstillinger.", close:"Luk", retry:"Prøv igen",
+  noWeek:"Ingen ugesensor fra MealPlanner er tilgængelig.", missing:"Vælg en ugesensor fra MealPlanner i kortets indstillinger.", close:"Luk", retry:"Prøv igen",
   details:"Vis opskrift", loading:"Henter opskrift…", failed:"Opskriften kunne ikke hentes.",
   ingredients:"Ingredienser", method:"Fremgangsmåde", nutrition:"Næring pr. portion", servings:"portioner",
   cookFor:"Tilbered til", serves:"Portioner", prep:"Forberedelse", cook:"Tilberedning", protein:"protein", carbs:"Kulhydrat", fat:"Fedt",

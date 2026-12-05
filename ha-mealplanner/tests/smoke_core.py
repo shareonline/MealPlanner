@@ -19,6 +19,7 @@ from aiohttp import ClientSession, web
 from aiohttp.test_utils import TestServer
 
 from homeassistant import bootstrap, loader
+from homeassistant.components import frontend
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -66,6 +67,10 @@ async def verify(hass, url, token, port):
     await hass.async_block_till_done()
     entry = result["result"]
     assert entry.state == ConfigEntryState.LOADED, entry.state
+    panel = hass.data[frontend.DATA_PANELS]["mealplanner"]
+    assert panel.sidebar_title == "MealPlanner" and not panel.require_admin
+    panel_module = panel.config["_panel_custom"]
+    assert panel_module["name"] == "mealplanner-panel"
     registry = er.async_get(hass)
     entities = er.async_entries_for_config_entry(registry, entry.entry_id)
     assert len(entities) == 11, [e.entity_id for e in entities]
@@ -87,8 +92,11 @@ async def verify(hass, url, token, port):
     base = f"http://127.0.0.1:{port}"
     route = f"{base}/api/mealplanner/{week_id}/{meal['id']}/{meal['revision']}"
     async with ClientSession() as session:
-        async with session.get(base + "/mealplanner-static/mealplanner-card.js") as response:
-            assert response.status == 200 and "mealplanner-week-card" in await response.text()
+        async with session.get(base + "/mealplanner") as response:
+            assert response.status == 200 and response.content_type == "text/html"
+        async with session.get(base + panel_module["module_url"]) as response:
+            bundle = await response.text()
+            assert response.status == 200 and "mealplanner-panel" in bundle and "mealplanner-week-card" in bundle
         async with session.get(route + "/recipe") as response:
             assert response.status == 401, response.status
         async with session.get(route + "/recipe", headers=access) as response:
@@ -112,11 +120,24 @@ async def verify(hass, url, token, port):
     await hass.async_block_till_done()
     assert entry.runtime_data.update_interval == timedelta(minutes=5)
     assert entry.runtime_data.week_start == "Sunday"
-    assert await hass.config_entries.async_unload(entry.entry_id)
-    assert entry.state == ConfigEntryState.NOT_LOADED
+    async with fixture(token) as second_api:
+        panels = hass.data[frontend.DATA_PANELS]
+        original_paths = set(panels)
+        panel = panels["mealplanner"]
+        second = await flow.async_init("mealplanner", context={"source": "user"})
+        second = await flow.async_configure(second["flow_id"], {"url": str(second_api.make_url("/")), "api_token": token})
+        await hass.async_block_till_done()
+        assert second["result"].state == ConfigEntryState.LOADED
+        assert set(panels) == original_paths
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        assert panels["mealplanner"] is panel
+        removed = await hass.config_entries.async_remove(second["result"].entry_id)
+        assert not removed["require_restart"]
+        assert "mealplanner" not in panels
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.state == ConfigEntryState.LOADED
+    assert "mealplanner" in hass.data[frontend.DATA_PANELS]
     print(f"Core smoke passed: {len(entities)} entities, {week.state} scheduled meals, recipe revision, full photo, thumbnail, permissions, options and reload.")
 
 
