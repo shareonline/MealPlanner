@@ -259,7 +259,7 @@ async def verify_empty_installation(hass, url, token, port):
             assert (await call("GET", "calendar"))["meals"] == calendar["meals"]
             assert not await call("GET", "search", q="Codex-testgryde")
             rows = (await call("GET", "calendar"))["meals"]
-            await call("POST", "edit", body={"action":"day", "date":rows[0]["date"], "source":"provider",
+            await call("POST", "edit", body={"action":"day", "date":rows[0]["date"], "source":"provider", "withPhotos":False,
                 "expected":week_slots(rows)})
             after_ai = (await call("GET", "calendar"))["meals"]
             assert after_ai[0]["name"] == "Kartoffelfad fra testmodellen" and rows[1:] == after_ai[1:]

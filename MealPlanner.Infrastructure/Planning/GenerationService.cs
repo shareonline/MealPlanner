@@ -32,10 +32,12 @@ public sealed class GenerationService(PlannerDbContext db, RecipeService recipes
         CancellationToken ct, IReadOnlyDictionary<DateOnly, Guid>? excluded = null)
     {
         if (start.DayNumber > DateOnly.MaxValue.DayNumber - days + 1) throw PlannerException.Invalid("Date range exceeds the supported calendar.");
-        var catalog = await recipes.Latest.Where(r =>
+        var catalog = await recipes.Latest.Where(r => r.Recipe.IsStandard &&
                 r.NutritionPerServing.Calories >= settings.MinCalories && r.NutritionPerServing.Calories <= settings.MaxCalories &&
                 r.NutritionPerServing.ProteinGrams >= settings.MinProtein && r.NutritionPerServing.ProteinGrams <= settings.MaxProtein)
             .Select(RecipeService.Card).ToListAsync(ct);
+        if (catalog.Count == 0 && !await db.Recipes.AnyAsync(r => r.IsStandard, ct))
+            throw new PlannerException(422, "Markér mindst én ret som standardopskrift i biblioteket for at kunne generere en uge.");
         var history = await db.MealPlans.Where(p => p.Status == PlanStatus.Published).SelectMany(p => p.Meals)
             .Where(m => m.Date < start).GroupBy(m => m.RecipeId)
             .Select(g => new { Id = g.Key, Date = g.Max(m => m.Date) }).ToDictionaryAsync(x => x.Id, x => x.Date, ct);

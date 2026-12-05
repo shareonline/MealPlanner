@@ -1,4 +1,7 @@
 using System.Linq.Expressions;
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
 using MealPlanner.Application;
 using MealPlanner.Domain;
 using MealPlanner.Infrastructure.Persistence;
@@ -11,17 +14,58 @@ public sealed class RecipeService(PlannerDbContext db, TimeProvider clock)
     internal static readonly Expression<Func<RecipeRevision, RecipeCard>> Card = r => new RecipeCard(
         r.RecipeId, r.Number, r.Recipe.Version, r.Name, r.Description, r.BaseServings, r.PreparationMinutes,
         r.CookingMinutes, r.Difficulty, r.NutritionPerServing, r.Tags, r.EstimatedCostDkkPerServing, r.SeasonMonths, r.Recipe.Favorite, r.Recipe.Rating,
-        r.Recipe.Image == null ? null : "/api/recipes/" + r.RecipeId + "/image");
+        r.Recipe.Image == null ? null : "/api/recipes/" + r.RecipeId + "/image", r.Recipe.IsStandard, r.Recipe.SourceSlug);
 
     internal IQueryable<RecipeRevision> Latest => db.RecipeRevisions.AsNoTracking().Where(r => r.Number == r.Recipe.LatestNumber);
 
-    public async Task<Page<RecipeCard>> ListAsync(string? search, string? tag, bool? favorite, int page, int pageSize, CancellationToken ct)
+    public async Task<string[]> ExistingNamesAsync(CancellationToken ct) =>
+        await Latest.Select(r => r.Name).OrderBy(n => n).ToArrayAsync(ct);
+
+    public async Task<string> ExclusionPromptAsync(CancellationToken ct) =>
+        "\nCreate different dishes. Do not rename or rephrase dishes already in the library: " +
+        System.Text.Json.JsonSerializer.Serialize((await ExistingNamesAsync(ct)).TakeLast(250));
+
+    public async Task EnsureNewAsync(IEnumerable<RecipeInput> proposed, CancellationToken ct)
+    {
+        var existing = await Latest.Select(r => new { r.Name, r.Recipe.SourceSlug }).ToListAsync(ct);
+        var titles = existing.Select(r => DishKey(r.Name)).ToHashSet();
+        var sources = existing.Where(r => r.SourceSlug != null).Select(r => r.SourceSlug!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var detailed = proposed.Where(r => r.Ingredients.Length >= 2).ToArray();
+        var sizes = detailed.Select(r => r.Ingredients.Length).Distinct().ToArray();
+        var fingerprints = new HashSet<string>();
+        if (sizes.Length > 0)
+        {
+            var candidates = await Latest.Where(r => sizes.Contains(r.Ingredients.Count)).Select(r => new {
+                Ingredients = r.Ingredients.Select(i => i.IngredientKey).ToArray(),
+                Steps = r.Steps.OrderBy(s => s.Position).Select(s => s.Instruction).ToArray()
+            }).ToListAsync(ct);
+            foreach (var candidate in candidates) fingerprints.Add(ContentKey(candidate.Ingredients, candidate.Steps));
+        }
+        foreach (var recipe in proposed)
+            if (!titles.Add(DishKey(recipe.Name)) || (recipe.SourceSlug != null && !sources.Add(recipe.SourceSlug)) ||
+                (recipe.Ingredients.Length >= 2 && !fingerprints.Add(ContentKey(recipe.Ingredients.Select(i => i.Name), recipe.Steps))))
+                throw PlannerException.Conflict($"Retten findes allerede i biblioteket eller i forslaget: {recipe.Name}.");
+    }
+
+    private static string ContentKey(IEnumerable<string> ingredients, IEnumerable<string> steps) =>
+        string.Join('|', ingredients.Select(DishKey).Order(StringComparer.Ordinal)) + ":" + DishKey(string.Join(' ', steps));
+
+    internal static string DishKey(string name)
+    {
+        var text = name.ToLowerInvariant().Replace("æ", "ae").Replace("ø", "o").Normalize(NormalizationForm.FormD);
+        text = string.Concat(text.Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark));
+        return string.Join(' ', Regex.Matches(text, @"[\p{L}\p{Nd}]+").Select(m => m.Value)
+            .Where(s => s is not ("med" or "og" or "and" or "with")).Order(StringComparer.Ordinal));
+    }
+
+    public async Task<Page<RecipeCard>> ListAsync(string? search, string? tag, bool? favorite, int page, int pageSize, CancellationToken ct, bool? standard = null)
     {
         var query = Latest;
         if (!string.IsNullOrWhiteSpace(search))
             query = query.Where(r => r.Name.ToLower().Contains(search.Trim().ToLower()));
         if (!string.IsNullOrWhiteSpace(tag)) query = query.Where(r => r.Tags.Contains(tag));
         if (favorite.HasValue) query = query.Where(r => r.Recipe.Favorite == favorite);
+        if (standard.HasValue) query = query.Where(r => r.Recipe.IsStandard == standard);
         var count = await query.CountAsync(ct);
         var items = await query.OrderBy(r => r.Name).ThenBy(r => r.RecipeId).Skip((page - 1) * pageSize)
             .Take(pageSize).Select(Card).ToListAsync(ct);
@@ -52,10 +96,14 @@ public sealed class RecipeService(PlannerDbContext db, TimeProvider clock)
         return recipe;
     }
 
-    public async Task<RecipeDetail> SaveAsync(Guid? id, Guid version, RecipeInput input, CancellationToken ct)
+    public async Task<RecipeDetail> SaveAsync(Guid? id, Guid version, RecipeInput input, CancellationToken ct, bool generated = false, string? verifiedSource = null)
     {
         await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
-        var recipe = id is Guid key ? await ForUpdateAsync(key, version, ct) : new Recipe();
+        // Serialize catalogue changes with generated inserts so a concurrent import cannot pass the same check.
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(60412026)", ct);
+        if (generated) await EnsureNewAsync([input], ct);
+        var recipe = id is Guid key ? await ForUpdateAsync(key, version, ct) :
+            new Recipe { IsStandard = !generated, SourceSlug = verifiedSource };
         if (id is null) db.Add(recipe);
         var revision = new RecipeRevision
         {
@@ -87,6 +135,7 @@ public sealed class RecipeService(PlannerDbContext db, TimeProvider clock)
     {
         var recipe = await ForUpdateAsync(id, version, ct);
         recipe.Favorite = input.Favorite;
+        if (input.IsStandard is bool standard) recipe.IsStandard = standard;
         recipe.Rating = input.Rating;
         await db.SaveChangesAsync(ct);
         return await ReadAsync(id, null, ct);

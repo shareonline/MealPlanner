@@ -9,7 +9,7 @@ namespace MealPlanner.Infrastructure.Planning;
 
 public sealed record CalendarSlot(DateOnly Date, MealType Type, Guid Id, int Revision, int Servings, DateOnly? LeftoverFrom);
 public sealed record WeekEdit(string Action, [MaxLength(28)] CalendarSlot[] Expected, DateOnly? Date = null, DateOnly? Target = null,
-    string Source = "library", string Language = "da");
+    string Source = "library", string Language = "da", bool WithPhotos = true);
 
 public sealed class WeekEditing(PlannerDbContext db, PlanService plans)
 {

@@ -3,11 +3,11 @@ import {keyed} from "lit/directives/keyed.js";
 import {addDays, label, words} from "./model";
 
 type Api = (request:unknown)=>Promise<unknown>;
-interface Item {id:string; name?:string; startDate?:string; endDate?:string; status?:string; version:string}
+interface Item {id:string; name?:string; startDate?:string; endDate?:string; status?:string; version:string; favorite?:boolean; isStandard?:boolean}
 interface Page {items:Item[]; totalCount:number}
 interface Ingredient {name:string; quantity:number|null; unit:string; note?:string}
 interface Recipe extends Item {description:string; baseServings:number; preparationMinutes:number; cookingMinutes:number;
-  difficulty:string; nutritionPerServing:Record<string,number>; estimatedCostDkkPerServing?:number|null; seasonMonths:number[];tags:string[];favorite:boolean;rating?:number}
+  difficulty:string; nutritionPerServing:Record<string,number>; estimatedCostDkkPerServing?:number|null; seasonMonths:number[];tags:string[];favorite:boolean;rating?:number;imageUrl?:string;sourceSlug?:string}
 interface Detail {recipe:Recipe; ingredients:Ingredient[]; steps:string[]}
 interface Slot {date:string; mealType:string; recipeId:string; revision?:number; servings:number; leftoverFrom?:string|null}
 interface Menu extends Item {meals:Slot[]}
@@ -23,6 +23,7 @@ class Management extends LitElement {
     page:{state:true}, list:{state:true}, detail:{state:true}, menu:{state:true}, busy:{state:true}, message:{state:true}, checks:{state:true},stats:{state:true}};
   language="da"; edit=false; call!:Api;
   private group:"recipes"|"mealplans"="recipes"; private page=1; private term="";
+  private filter=""; private thumbnail="";
   private list?:Page; private detail?:Detail; private menu?:Menu; private choices:Item[]=[]; private checks?:Check[];
   private stats?:Record<string,number>; private busy=false; private message=""; private failed=false;
   static styles=css`:host{display:block;margin-top:1rem} *{box-sizing:border-box} form,.fields,.toolbar{display:flex;flex-wrap:wrap;gap:.65rem;align-items:end}
@@ -31,6 +32,7 @@ class Management extends LitElement {
     button[aria-pressed=true]{font-weight:bold;text-decoration:underline} textarea{min-height:5rem} fieldset{margin:.75rem 0;border:1px solid var(--divider-color,#aaa);border-radius:8px;min-width:0}
     .wide,.line{flex-basis:100%}.line{display:flex;gap:.4rem;flex-wrap:wrap;align-items:end;margin:.45rem 0}.line input{min-width:3rem}
     .results{display:grid;gap:.3rem;margin:.75rem 0}.results button{text-align:start}.primary{background:var(--accent);color:var(--on-accent)}
+    .photo{max-height:210px;max-width:100%;border-radius:8px}.flags label{display:flex;align-items:center;gap:.45rem}.flags input[type=checkbox]{width:18px;min-height:18px}.results small{color:var(--secondary-text-color);display:block}
     [role=alert]{color:var(--error-color)}h3{margin-block:1rem .5rem}`;
   private tr(da:string,en:string){return this.language==="en"?en:da;}
   private async run(task:()=>Promise<void>){
@@ -42,9 +44,14 @@ class Management extends LitElement {
   }
   protected firstUpdated(){void this.run(()=>this.load());}
   private async load(){
-    this.list=await this.api<Page>("GET",this.group,{params:{page:this.page,pageSize:15,...(this.group==="recipes" && this.term?{search:this.term}:{})}});
+    this.list=await this.api<Page>("GET",this.group,{params:{page:this.page,pageSize:15,...(this.group==="recipes" && this.term?{search:this.term}:{}),
+      ...(this.group==="recipes" && this.filter?{[this.filter]:"true"}:{})}});
   }
-  private reset(){this.detail=undefined;this.menu=undefined;this.checks=undefined;this.stats=undefined;}
+  private reset(){this.detail=undefined;this.thumbnail="";this.menu=undefined;this.checks=undefined;this.stats=undefined;}
+  private async showRecipe(detail:Detail){
+    this.detail=detail;this.thumbnail="";
+    if(detail.recipe.imageUrl) this.thumbnail=(await this.api<{thumbnail:string}>("GET","recipes/{id}/image",{id:detail.recipe.id})).thumbnail;
+  }
   private async recipeChoices(){
     this.choices=[];
     let page=1;
@@ -53,7 +60,7 @@ class Management extends LitElement {
   }
   private async open(item:Item){
     this.reset();
-    if(this.group==="recipes"){this.detail=await this.api<Detail>("GET","recipes/{id}",{id:item.id});return;}
+    if(this.group==="recipes"){await this.showRecipe(await this.api<Detail>("GET","recipes/{id}",{id:item.id}));return;}
     const p=await this.api<Omit<Menu,"meals"> & {meals:(Slot & {recipe:{id:string;revision:number}})[]}>("GET","mealplans/{id}",{id:item.id});
     this.menu={...p,meals:p.meals.map(m=>({...m,recipeId:m.recipe.id,revision:m.recipe.revision}))};
     await this.recipeChoices();
@@ -67,7 +74,7 @@ class Management extends LitElement {
       min=${min??nothing} step=${type==="number"?"any":nothing} @input=${(e:Event)=>onInput((e.target as HTMLInputElement).value)}></label>`;
   }
   private select(title:string,value:string,values:string[],onInput:(v:string)=>void,names?:string[]){
-    return html`<label>${title}<select @change=${(e:Event)=>onInput((e.target as HTMLSelectElement).value)}>
+    return html`<label>${title}<select aria-label=${title} @change=${(e:Event)=>onInput((e.target as HTMLSelectElement).value)}>
       ${values.map((v,i)=>html`<option value=${v} ?selected=${v===value}>${names?.[i]??label(words(this.language),v)}</option>`)}</select></label>`;
   }
   private recipeEditor(d:Detail){
@@ -79,6 +86,14 @@ class Management extends LitElement {
       this.detail=saved;await this.load();this.message=tr("Opskriften er gemt.","Recipe saved.");
     };
     return html`<h3>${r.id?tr("Redigér opskrift","Edit recipe"):tr("Ny opskrift","New recipe")}</h3>
+      ${r.id?html`<fieldset><legend>${tr("Brug i biblioteket","Library preferences")}</legend>
+        <form class="flags" @submit=${(e:SubmitEvent)=>{e.preventDefault();const f=new FormData(e.target as HTMLFormElement);void this.run(async()=>{
+          this.detail=await this.api<Detail>("PUT","recipes/{id}/feedback",{id:r.id,params:{version:r.version},body:{favorite:f.has("favorite"),isStandard:f.has("standard"),rating:Number(f.get("rating"))||null}});await this.load();this.message=tr("Dine valg er gemt.","Preferences saved.");});}}>
+          <label><input name="favorite" type="checkbox" .checked=${r.favorite}>${tr("Favorit","Favorite")}</label>
+          <label><input name="standard" type="checkbox" .checked=${r.isStandard!==false}>${tr("Standardopskrift · brug i biblioteksuger","Standard recipe · include in library weeks")}</label>
+          <label>${tr("Stjerner","Stars")}<select name="rating">${[0,1,2,3,4,5].map(i=>html`<option value=${i} ?selected=${(r.rating||0)===i}>${i||"–"}</option>`)}</select></label>
+          <button>${tr("Gem valg","Save preferences")}</button></form>
+      </fieldset>`:nothing}
       <form @submit=${(e:Event)=>{e.preventDefault();void this.run(save);}}>
       ${this.field(t.recipeName,r.name||"",v=>r.name=v,"text",true)}
       <label class="wide">${tr("Beskrivelse","Description")}<textarea .value=${r.description} @input=${(e:Event)=>r.description=(e.target as HTMLTextAreaElement).value}></textarea></label>
@@ -101,12 +116,7 @@ class Management extends LitElement {
       <label class="wide">${tr("Fremgangsmåde · ét trin pr. linje","Method · one step per line")}<textarea required .value=${d.steps.join("\n")}
         @input=${(e:Event)=>d.steps=(e.target as HTMLTextAreaElement).value.split("\n")}></textarea></label>
       <button class="primary">${tr("Gem opskrift","Save recipe")}</button></form>
-      ${r.id?html`<fieldset><legend>${tr("Bedømmelse og billede","Feedback and photo")}</legend>
-        <form @submit=${(e:SubmitEvent)=>{e.preventDefault();const f=new FormData(e.target as HTMLFormElement);void this.run(async()=>{
-          this.detail=await this.api<Detail>("PUT","recipes/{id}/feedback",{id:r.id,params:{version:r.version},body:{favorite:f.has("favorite"),rating:Number(f.get("rating"))||null}});});}}>
-          <label><input name="favorite" type="checkbox" .checked=${r.favorite}>${tr("Favorit","Favorite")}</label>
-          <label>${tr("Stjerner","Stars")}<select name="rating">${[0,1,2,3,4,5].map(i=>html`<option value=${i} ?selected=${(r.rating||0)===i}>${i||"–"}</option>`)}</select></label>
-          <button>${tr("Gem bedømmelse","Save feedback")}</button></form>
+      ${r.id?html`<fieldset><legend>${tr("Billede","Photo")}</legend>
         <label>${tr("Upload billede","Upload photo")}<input type="file" accept="image/*" @change=${(e:Event)=>{const file=(e.target as HTMLInputElement).files?.[0];if(file)void this.run(async()=>{
           const bitmap=await createImageBitmap(file);const ratio=Math.min(1,1000/Math.max(bitmap.width,bitmap.height));
           const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*ratio));canvas.height=Math.max(1,Math.round(bitmap.height*ratio));
@@ -151,13 +161,17 @@ class Management extends LitElement {
       ${(!rec||this.edit)?html`<button @click=${()=>void this.run(async()=>{this.reset();if(rec)this.detail=blankRecipe();else{await this.recipeChoices();this.menu={id:"",version:"",startDate:today,endDate:addDays(today,6),status:"Draft",meals:[this.newSlot(today)]};}})}>
         ${rec?tr("Ny opskrift","New recipe"):tr("Ny plan","New plan")}</button>`:nothing}</div>
       ${this.detail || this.menu ? html`<button @click=${()=>this.reset()}>‹ ${tr("Tilbage til listen","Back to list")}</button>
-        ${this.detail?keyed(this.detail,this.recipeEditor(this.detail)):this.planEditor(this.menu!)}`:html`
+        ${this.detail?html`${this.thumbnail?html`<figure><img class="photo" src=${"data:image/webp;base64,"+this.thumbnail} alt=${this.detail.recipe.name||""}>
+          ${this.detail.recipe.sourceSlug?html`<figcaption><a target="_blank" rel="noopener" href=${"https://foodhero.org/recipes/"+encodeURIComponent(this.detail.recipe.sourceSlug)}>${tr("Opskrift og foto fra Food Hero","Recipe and photo from Food Hero")}</a></figcaption>`:nothing}</figure>`:nothing}
+          ${keyed(this.detail,this.recipeEditor(this.detail))}`:this.planEditor(this.menu!)}`:html`
       ${rec?html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();this.term=String(new FormData(e.target as HTMLFormElement).get("q"));this.page=1;void this.run(()=>this.load());}}>
-        <label>${tr("Søg i biblioteket","Search library")}<input type="search" name="q"></label><button>${tr("Søg","Search")}</button></form>
+        <label>${tr("Søg i biblioteket","Search library")}<input type="search" name="q" .value=${this.term}></label>
+        ${this.select(tr("Vis","Show"),this.filter,["","favorite","standard"],v=>{this.filter=v;this.page=1;void this.run(()=>this.load());},
+          [tr("Alle opskrifter","All recipes"),tr("Favoritter","Favorites"),tr("Standardopskrifter","Standard recipes")])}<button>${tr("Søg","Search")}</button></form>
       ${this.edit?html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();const description=String(new FormData(e.target as HTMLFormElement).get("brief"));
-        void this.run(async()=>{const r=await this.api<Recipe & {ingredients:Ingredient[];steps:string[]}>("POST","recipes/suggest",{body:{description:(this.language==="da"?"Skriv på dansk. ":"Write in English. ")+description}});
-        this.detail={recipe:{...blankRecipe().recipe,...r},ingredients:r.ingredients,steps:r.steps};});}}>
-        <label>${tr("Ønske til en ny AI-opskrift","Request an AI recipe")}<input name="brief" required></label><button>${tr("Foreslå opskrift","Suggest recipe")}</button></form>`:nothing}`:html`
+        void this.run(async()=>{const saved=await this.api<Detail>("POST","recipes/discover",{body:{description:(this.language==="da"?"Skriv på dansk. ":"Write in English. ")+description}});
+        await this.showRecipe(saved);await this.load();this.message=tr("Opskrift og billede er gemt. Markér Standardopskrift for at bruge retten i biblioteksuger.","Recipe and photo saved. Mark it as standard to use it in library weeks.");});}}>
+        <label>${tr("Ønske til en ny AI-opskrift","Request an AI recipe")}<input name="brief" maxlength="1960" required></label><button>${tr("Find og gem opskrift med billede","Find and save a recipe with a photo")}</button></form>`:nothing}`:html`
       <form @submit=${(e:SubmitEvent)=>{e.preventDefault();const f=new FormData(e.target as HTMLFormElement);void this.run(async()=>{
         const startDate=String(f.get("from")),end=String(f.get("to"));if(end<startDate)throw Error(tr("Slutdato skal følge startdato.","Check the date range."));
         if((e.submitter as HTMLButtonElement)?.value==="stats"){this.stats=await this.api("GET","mealplans/statistics",{params:{from:startDate,to:end}});return;}
@@ -168,14 +182,15 @@ class Management extends LitElement {
       <label><input name="leftovers" type="checkbox">${tr("Brug rester","Use leftovers")}</label><label><input name="ai" type="checkbox">${tr("Lad AI vælge","Use AI selection")}</label>
       <button value="draft">${tr("Generér udkast","Generate draft")}</button><button value="stats">${tr("Vis statistik","Show statistics")}</button></form>
       ${this.stats?html`<p>${this.stats.meals} ${tr("måltider","meals")} · ${this.stats.servings} ${tr("portioner","servings")} · ${this.stats.averageCaloriesPerServing??"–"} kcal · ${this.stats.estimatedCostDkk??"–"} kr.</p>`:nothing}`}
-      <div class="results">${this.list?.items.map(i=>html`<button @click=${()=>void this.run(()=>this.open(i))}>${i.name||[i.startDate,i.endDate].join(" – ")} ${i.status==="Draft"?tr("· Udkast","· Draft"):""}</button>`)}</div>
+      <div class="results">${this.list?.items.map(i=>html`<button @click=${()=>void this.run(()=>this.open(i))}>${i.name||[i.startDate,i.endDate].join(" – ")} ${i.status==="Draft"?tr("· Udkast","· Draft"):""}
+        ${rec?html`<small>${[i.favorite?tr("★ Favorit","★ Favorite"):"",i.isStandard?tr("Standardopskrift","Standard recipe"):""].filter(Boolean).join(" · ")}</small>`:nothing}</button>`)}</div>
       ${this.list && !this.list.items.length?tr("Ingen resultater","No results"):nothing}
       <div class="toolbar">${[-1,1].map(n=>html`<button ?disabled=${n<0?this.page<=1:this.page*15>=(this.list?.totalCount||0)} @click=${()=>void this.run(async()=>{this.page+=n;await this.load();})}>${n<0?tr("Forrige","Previous"):tr("Næste","Next")}</button>`)}</div>`}
     </fieldset>${this.message||this.busy?html`<p role=${this.failed?"alert":"status"}>${this.busy?words(this.language).working:this.message}</p>`:nothing}`;
   }
 }
-if(!customElements.get("mealplanner-management-v14"))customElements.define("mealplanner-management-v14",Management);
+if(!customElements.get("mealplanner-management-v16"))customElements.define("mealplanner-management-v16",Management);
 export function managementView(language:string,edit:boolean,call:Api) {
-  return html`<mealplanner-management-v14 .language=${language} .edit=${edit} .call=${call}></mealplanner-management-v14>`;
+  return html`<mealplanner-management-v16 .language=${language} .edit=${edit} .call=${call}></mealplanner-management-v16>`;
 }
 

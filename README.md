@@ -35,6 +35,12 @@ For an existing installation, run `mealplanner update` in the API container, upd
 
 For new AI recipes choose a locally signed-in Codex or Claude worker, a server-side provider key, or local generation with a provider fallback. A local MCP connection also lets an agent search recipes and publish a week from your chat. [Connect your agent](agents/README.md)
 
+### Opskrifter med billeder
+
+Åbn **Opskrifter og planer → Bibliotek**, beskriv retten, og vælg **Find og gem opskrift med billede**. Den gemte AI-forbindelse finder en opskrift hos Food Hero. MealPlanner gemmer ingredienser, fremgangsmåde, portioner, tid, næringsestimat, kilde og foto i din database. AI-genererede uger og udskiftning af en enkelt dag bruger også opskrifter med billeder. Containeren skal kunne hente opskrifter og billeder fra [Food Hero](https://foodhero.org/).
+
+Vælg **Favorit** for at finde retten igen. Vælg **Standardopskrift** for at tage den med i fremtidige biblioteksuger, og tryk **Gem valg**. Nye AI-opskrifter starter uden markeringer. Eksisterende og manuelt oprettede opskrifter er som udgangspunkt standardopskrifter. Når du vælger **Opskriftsbibliotek** som ugens kilde, sammensættes ugen lokalt af standardopskrifterne uden AI-kald.
+
 ## Run locally
 
 Install the .NET 11 SDK and provide a PostgreSQL database. The commands below use PowerShell and Docker to start a fresh PostgreSQL 18 instance with a named data volume. If you have PostgreSQL already, set the connection string for that database and skip the Docker command.
@@ -81,6 +87,8 @@ The OpenAPI document at `/openapi/v1.json` describes request and response types.
 | `/api/mealplans/statistics?from=YYYY-MM-DD&to=YYYY-MM-DD` | Read published servings, cooking sessions, leftovers, recipe frequency, weighted nutrition and estimated cost for a date range. |
 | `/api/settings` | Read or change household time zone, serving count, planning week, food preferences, time and nutrition targets, and scheduled draft generation. |
 | `/api/recipes/suggest`, `/api/recipes/{id}/image/generate` | Request an editable AI recipe suggestion or generate and store a recipe image. POST the reviewed suggestion to `/api/recipes` to save it. |
+| `POST /api/recipes/discover` | Send a `description` to discover and save a new illustrated recipe. Returns the saved recipe, its image URL and source slug. |
+| `GET /api/recipes?standard=true`, `GET /api/recipes?favorite=true` | Filter the library. Set the independent `isStandard` and `favorite` flags through recipe feedback. |
 
 For changes to existing resources, send `?version=<guid>` using the version returned by the latest read. Recipe details hold it under `recipe.version`. Grocery check-offs use the plan version. A 409 indicates a stale version, a conflicting published period, or a recipe still referenced by a plan. The API returns Problem Details for validation and conflict responses.
 

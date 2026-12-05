@@ -130,7 +130,7 @@ class WeekView(HomeAssistantView):
                 if write:
                     await coordinator.async_refresh()
             elif action == "edit":
-                result = await client.request("POST", f"weeks/{start}/edit", body=body, timeout=210)
+                result = await client.request("POST", f"weeks/{start}/edit", body=body, timeout=560)
                 await coordinator.async_refresh()
                 coordinator.next_week_meals = []
             elif action == "manage":
@@ -174,13 +174,13 @@ class WeekView(HomeAssistantView):
                 if source in ("library", "provider", "local", "auto"):
                     try:
                         await client.request("POST", f"weeks/{start}/generate",
-                                             params={"source": source, "language": language}, timeout=210)
+                                             params={"source": source, "language": language}, timeout=560)
                     except RequestRejected as err:
-                        if err.status != 409 or body.get("expected") != []:
+                        if err.status != 409 or body.get("expected") != [] or "overlap" not in str(err).lower():
                             raise
                         # The visible week can be empty within a longer published plan.
                         await client.request("POST", f"weeks/{start}/edit",
-                                             body={"action":"week", "expected":[], "source":source, "language":language}, timeout=210)
+                                             body={"action":"week", "expected":[], "source":source, "language":language}, timeout=560)
                 else:
                     raise ValueError
                 await coordinator.async_refresh()

@@ -17,9 +17,11 @@ public sealed class RecipeImageService(PlannerDbContext db, RecipeService recipe
             .Select(i => new ImageContent(thumbnail ? i.Thumbnail : i.Full, i.Version)).SingleOrDefaultAsync(ct)
         ?? throw PlannerException.Missing("Recipe image");
 
-    public async Task<Guid> SaveAsync(Guid id, Guid version, Stream input, CancellationToken ct)
+    public async Task<Guid> SaveAsync(Guid id, Guid version, Stream input, CancellationToken ct) =>
+        await StoreAsync(id, version, await PrepareAsync(input, 1, ct), ct);
+
+    internal static async Task<(byte[] Full, byte[] Thumbnail)> PrepareAsync(Stream input, int minimumSide, CancellationToken ct)
     {
-        var recipe = await recipes.ForUpdateAsync(id, version, ct);
         using var buffer = new MemoryStream();
         var chunk = new byte[81920];
         int read;
@@ -34,13 +36,21 @@ public sealed class RecipeImageService(PlannerDbContext db, RecipeService recipe
             throw new PlannerException(415, "Upload a JPEG, PNG or WebP image.");
         if ((long)codec.Info.Width * codec.Info.Height > 16000000)
             throw PlannerException.Invalid("Images are limited to 16 megapixels.");
+        if (Math.Min(codec.Info.Width, codec.Info.Height) < minimumSide)
+            throw new PlannerException(422, "Kildens billede er for lille til opskriften.");
         using var bitmap = new SKBitmap(new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
         if (codec.GetPixels(bitmap.Info, bitmap.GetPixels()) != SKCodecResult.Success)
             throw PlannerException.Invalid("The image could not be decoded.");
+        return (Encode(bitmap, 1600), Encode(bitmap, 320));
+    }
+
+    internal async Task<Guid> StoreAsync(Guid id, Guid version, (byte[] Full, byte[] Thumbnail) data, CancellationToken ct)
+    {
+        var recipe = await recipes.ForUpdateAsync(id, version, ct);
         var image = await db.RecipeImages.FindAsync([id], ct);
         if (image is null) db.Add(image = new RecipeImage { RecipeId = id });
-        image.Full = Encode(bitmap, 1600);
-        image.Thumbnail = Encode(bitmap, 320);
+        image.Full = data.Full;
+        image.Thumbnail = data.Thumbnail;
         image.Version = Guid.NewGuid();
         await db.SaveChangesAsync(ct);
         return recipe.Version;

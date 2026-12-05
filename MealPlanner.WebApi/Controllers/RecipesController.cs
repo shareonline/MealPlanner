@@ -12,9 +12,9 @@ namespace MealPlanner.WebApi.Controllers;
 public sealed class RecipesController(RecipeService recipes, AiKitchen ai, SettingsService settings) : ControllerBase
 {
     [HttpGet]
-    public Task<Page<RecipeCard>> List(CancellationToken ct, string? search, string? tag, bool? favorite,
+    public Task<Page<RecipeCard>> List(CancellationToken ct, string? search, string? tag, bool? favorite, bool? standard,
         [Range(1, 1000000)] int page = 1, [Range(1, 100)] int pageSize = 25) =>
-        recipes.ListAsync(search, tag, favorite, page, pageSize, ct);
+        recipes.ListAsync(search, tag, favorite, page, pageSize, ct, standard);
 
     [HttpGet("{id:guid}")]
     public Task<RecipeDetail> Get(Guid id, [Range(1, int.MaxValue)] int? revision, CancellationToken ct) =>
@@ -45,9 +45,30 @@ public sealed class RecipesController(RecipeService recipes, AiKitchen ai, Setti
     [HttpPost("suggest"), Authorize(Policy = "Edit")]
     public async Task<RecipeInput> Suggest(RecipePrompt prompt, CancellationToken ct)
     {
-        var result = await ai.SuggestRecipeAsync(prompt.Description, await settings.ReadAsync(ct), ct);
+        var result = await ai.SuggestRecipeAsync(prompt.Description + await recipes.ExclusionPromptAsync(ct), await settings.ReadAsync(ct), ct);
         if (!TryValidateModel(result)) throw new PlannerException(502, "The generated recipe failed validation.");
+        await recipes.EnsureNewAsync([result], ct);
         return result;
+    }
+
+    [HttpPost("discover"), Authorize(Policy = "Edit")]
+    public async Task<RecipeDetail> Discover(RecipePrompt prompt, [FromServices] FoodHeroCatalog catalog,
+        [FromServices] IllustratedRecipeService library, CancellationToken ct)
+    {
+        var available = (await catalog.AvailableAsync(ct)).ToList();
+        var household = await settings.ReadAsync(ct);
+        var exclusions = await recipes.ExclusionPromptAsync(ct);
+        for (var attempt = 0; attempt < 2 && available.Count > 0; attempt++)
+        {
+            var slug = await ai.FindRecipeSourceAsync(prompt.Description, available.ToArray(), ct);
+            available.Remove(slug);
+            if (await catalog.ReadAsync(slug, ct) is not { } source) continue;
+            var result = await ai.SuggestRecipeAsync(prompt.Description + exclusions + FoodHeroCatalog.Instructions([source]), household, ct);
+            if (!TryValidateModel(result)) throw new PlannerException(502, "AI returnerede en ufuldstændig opskrift.");
+            try { return await library.SaveAsync(result, [source], ct); }
+            catch (PlannerException ex) when (attempt == 0 && ex.Status is 400 or 409 or 413 or 415 or 422) { }
+        }
+        throw new PlannerException(422, "Der blev ikke fundet en ny opskrift med et brugbart billede.");
     }
 }
 

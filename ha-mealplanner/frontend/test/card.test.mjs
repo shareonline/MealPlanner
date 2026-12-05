@@ -324,6 +324,7 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
 
 test("household settings, member roles and recipe creation use the management API", async () => {
   const page = await setup(420);
+  page.setDefaultTimeout(8000);
   try {
     await page.evaluate(() => {
       const panel = document.createElement(window.panelName);
@@ -331,6 +332,9 @@ test("household settings, member roles and recipe creation use the management AP
       const household={version:"v1",timeZoneId:"Europe/Copenhagen",weekStartsOn:"Monday",servings:2,days:7,weekdayMinutes:30,
         weekendMinutes:60,minCalories:400,maxCalories:700,minProtein:30,maxProtein:55,ryeBreadDays:1,preferences:"",preferredIngredients:[]};
       const membership={users:[{id:"1",name:"Anna"}],grants:[]};
+      const illustrated={recipe:{id:"found",version:"v1",name:"Bønnegryde",description:"",baseServings:2,preparationMinutes:10,
+        cookingMinutes:15,difficulty:"Easy",nutritionPerServing:{calories:500},tags:[],seasonMonths:[],favorite:false,isStandard:false,
+        imageUrl:"/api/recipes/found/image",sourceSlug:"bean-stew"},ingredients:[],steps:[]};
       window.writes=[];
       panel.hass={...window.home,user:{is_admin:true},fetchWithAuth:async(path,opts)=>{
         const action=new URL(path,location.href).pathname.split("/").pop();
@@ -339,6 +343,11 @@ test("household settings, member roles and recipe creation use the management AP
         if(action==="household")return Response.json(Object.assign(household,body||{}));
         if(action==="members"){
           if(body)membership.grants=[body];return Response.json(membership);
+        }
+        if(action==="manage" && body.resource==="recipes/discover")return Response.json(illustrated);
+        if(action==="manage" && body.resource==="recipes/{id}/image")return Response.json({thumbnail:"UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAwAAUAmJYwCdAIigAD+8U2tcXNkRRYYTA7AAAA="});
+        if(action==="manage" && body.resource==="recipes/{id}/feedback"){
+          Object.assign(illustrated.recipe,body.body);return Response.json(illustrated);
         }
         if(action==="manage" && body.method==="GET")return Response.json({items:[],totalCount:0});
         if(action==="manage" && body.method==="POST")return Response.json({recipe:{...body.body,id:"created",version:"v1"},ingredients:body.body.ingredients,steps:body.body.steps});
@@ -360,7 +369,20 @@ test("household settings, member roles and recipe creation use the management AP
     await page.getByLabel(/Fremgangsmåde · ét trin/).fill("Kog kartoflerne.");
     await page.getByRole("button",{name:"Gem opskrift"}).click();
     await page.getByText("Opskriften er gemt.").waitFor();
+    await page.getByRole("button",{name:/Tilbage til listen/}).click();
+    await page.getByLabel("Ønske til en ny AI-opskrift").fill("En gryde med bønner");
+    await page.getByRole("button",{name:"Find og gem opskrift med billede"}).click();
+    assert.equal(await page.getByRole("link",{name:/fra Food Hero/}).getAttribute("href"),"https://foodhero.org/recipes/bean-stew");
+    assert.equal(await page.getByRole("img",{name:"Bønnegryde"}).evaluate(async img=>{await img.decode();return img.naturalWidth;}),16);
+    assert.equal(await page.getByLabel(/Standardopskrift ·/).isChecked(),false);
+    await page.getByLabel("Favorit",{exact:true}).check();
+    await page.getByRole("button",{name:"Gem valg"}).click();
+    await page.getByText("Dine valg er gemt.").waitFor();
+    await page.getByRole("button",{name:/Tilbage til listen/}).click();
+    await page.getByLabel("Vis",{exact:true}).selectOption("favorite");
     const writes=await page.evaluate(()=>window.writes);
+    assert.deepEqual(writes.find(w=>w.body.resource==="recipes/{id}/feedback").body.body,{favorite:true,isStandard:false,rating:null});
+    assert(writes.some(w=>w.body.params?.favorite==="true"));
     assert.equal(writes.find(w=>w.action==="household").body.servings,4);
     assert.equal(writes.find(w=>w.action==="members").body.role,"Editor");
     assert.equal(writes.find(w=>w.action==="manage" && w.body.method==="POST").body.body.ingredients[0].name,"Kartofler");

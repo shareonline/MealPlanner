@@ -5,6 +5,7 @@ namespace MealPlanner.Application;
 
 public sealed class RecipeInput : IValidatableObject
 {
+    [MaxLength(200)] public string? SourceSlug { get; init; }
     [Required, MaxLength(200)] public required string Name { get; init; }
     [MaxLength(2000)] public string Description { get; init; } = "";
     [Range(1, 1000)] public int BaseServings { get; init; }
@@ -50,7 +51,8 @@ public sealed class IngredientInput : IValidatableObject
 
 public sealed record RecipeCard(Guid Id, int Revision, Guid Version, string Name, string Description,
     int BaseServings, int PreparationMinutes, int CookingMinutes, Difficulty Difficulty, Nutrition NutritionPerServing,
-    string[] Tags, decimal? EstimatedCostDkkPerServing, int[] SeasonMonths, bool Favorite, int? Rating, string? ImageUrl)
+    string[] Tags, decimal? EstimatedCostDkkPerServing, int[] SeasonMonths, bool Favorite, int? Rating, string? ImageUrl,
+    bool IsStandard = true, string? SourceSlug = null)
 {
     public int TotalMinutes => PreparationMinutes + CookingMinutes;
 }
@@ -60,7 +62,7 @@ public sealed class WeekRecipes
 {
     [MinLength(1), MaxLength(7)] public required RecipeInput[] Recipes { get; init; }
 }
-public sealed record Feedback(bool Favorite, [Range(1, 5)] int? Rating);
+public sealed record Feedback(bool Favorite, [Range(1, 5)] int? Rating, bool? IsStandard = null);
 public sealed record Page<T>(IReadOnlyList<T> Items, int PageNumber, int PageSize, int TotalCount);
 public sealed class PlannerException(int status, string message) : Exception(message)
 {

@@ -35,11 +35,20 @@ public sealed class AiKitchen(HttpClient http, AiOptions options, HttpClient? cl
 
     public Task<RecipeInput> SuggestRecipeAsync(string description, PlannerSettings settings, CancellationToken ct) =>
         ChatAsync<RecipeInput>(
-            "Create one practical recipe. Return only a JSON object with name, description, baseServings, preparationMinutes, cookingMinutes, difficulty (Easy, Medium, Advanced), nutritionPerServing (calories, proteinGrams, carbohydrateGrams, fatGrams), tags (strings), ingredients (name, quantity, unit, optional note), steps (strings). Quantities cover baseServings. Units are Gram, Kilogram, Millilitre, Litre, Piece, Teaspoon, Tablespoon, Pinch or ToTaste. Only ToTaste uses null quantity. Nutrients are estimates per portion.",
+            "Create one practical recipe. Return only a JSON object with name, description, baseServings, preparationMinutes, cookingMinutes, difficulty (Easy, Medium, Advanced), nutritionPerServing (calories, proteinGrams, carbohydrateGrams, fatGrams), tags (strings), ingredients (name, quantity, unit, optional note), steps (strings). If a source recipe was supplied, copy its exact sourceSlug into the result. Quantities cover baseServings. Units are Gram, Kilogram, Millilitre, Litre, Piece, Teaspoon, Tablespoon, Pinch or ToTaste. Only ToTaste uses null quantity. Nutrients are estimates per portion.",
             new { description, defaultLanguage = "Danish unless the request asks for another language", settings.Servings, settings.MinCalories, settings.MaxCalories, settings.MinProtein, settings.MaxProtein, settings.Preferences, settings.PreferredIngredients }, ct);
 
     public Task<WeekRecipes> SuggestWeekAsync(string prompt, CancellationToken ct) =>
         ChatAsync<WeekRecipes>(prompt, new { task = "Generate the requested dinners" }, ct);
+
+    public async Task<string> FindRecipeSourceAsync(string description, string[] sources, CancellationToken ct)
+    {
+        var choice = await ChatAsync<SourceChoice>("Find the best matching dinner in this recipe index. Return JSON with sourceSlug copied exactly from sources, or null if none match.", new { description, sources }, ct);
+        return choice.SourceSlug is { } slug && sources.Contains(slug, StringComparer.Ordinal) ? slug :
+            throw new PlannerException(422, "Ingen ny opskrift i billedkataloget matchede dit ønske. Prøv en anden ret eller ingrediens.");
+    }
+
+    private sealed record SourceChoice(string? SourceSlug);
 
     public async Task VerifyAsync(CancellationToken ct)
     {

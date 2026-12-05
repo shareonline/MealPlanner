@@ -17,7 +17,7 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261205203158_KitchenGenerationOptions";
+    public override string LastMigrationId => "20261205224420_RecipeLibrarySelections";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -315,17 +315,29 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("Favorite")
                     .HasColumnType("boolean");
 
+                b.Property<bool>("IsStandard")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(true);
+
                 b.Property<int>("LatestNumber")
                     .HasColumnType("integer");
 
                 b.Property<int?>("Rating")
                     .HasColumnType("integer");
 
+                b.Property<string>("SourceSlug")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
                 b.Property<Guid>("Version")
                     .IsConcurrencyToken()
                     .HasColumnType("uuid");
 
                 b.HasKey("Id");
+
+                b.HasIndex("SourceSlug")
+                    .IsUnique();
 
                 b.ToTable("Recipes", t =>
                     {

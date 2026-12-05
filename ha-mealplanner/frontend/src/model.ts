@@ -11,7 +11,7 @@ export interface Week {
 }
 export interface RecipeDetail {
   recipe: { name: string; description: string; baseServings: number; preparationMinutes: number;
-    cookingMinutes: number; difficulty: string; tags: string[]; nutritionPerServing: Nutrition };
+    cookingMinutes: number; difficulty: string; tags: string[]; nutritionPerServing: Nutrition; sourceSlug?:string };
   ingredients: { name: string; unit: string; quantity: number | null; note?: string }[];
   steps: string[];
 }

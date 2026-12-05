@@ -14,7 +14,8 @@ namespace MealPlanner.WebApi.Controllers;
 
 [ApiController, Route("api/weeks/{start}")]
 public sealed class WeeksController(PlannerDbContext db, SettingsService settings, GenerationService generator,
-    RecipeService recipes, PlanService plans, ShoppingService shopping, AiKitchen ai, LocalKitchenAgent agent, TimeProvider clock) : ControllerBase
+    RecipeService recipes, PlanService plans, ShoppingService shopping, AiKitchen ai, LocalKitchenAgent agent, TimeProvider clock,
+    FoodHeroCatalog catalog, IllustratedRecipeService illustrated) : ControllerBase
 {
     private static DateOnly End(DateOnly start) => start.DayNumber <= DateOnly.MaxValue.DayNumber - 6
         ? start.AddDays(6) : throw PlannerException.Invalid("Choose a valid seven-day period.");
@@ -34,21 +35,26 @@ public sealed class WeeksController(PlannerDbContext db, SettingsService setting
     }
 
     [HttpGet("prompt"), Authorize(Policy = "Plan")]
-    public async Task<object> Prompt(DateOnly start, string? language, CancellationToken ct)
+    public async Task<object> Prompt(DateOnly start, string? language, CancellationToken ct, bool withPhotos = true)
     {
         await EnsureEmptyAsync(start, ct);
-        return new { prompt = DinnerPrompt.Build(start, await settings.ReadAsync(ct), language) };
+        var household = await settings.ReadAsync(ct);
+        var prompt = DinnerPrompt.Build(start, household, language) + await recipes.ExclusionPromptAsync(ct);
+        if (withPhotos) prompt += FoodHeroCatalog.Instructions(await catalog.ForWeekAsync(household, 7, ct));
+        return new { prompt };
     }
 
     [HttpPost("generate"), Authorize(Policy = "Plan")]
-    public async Task<PlanView> Generate(DateOnly start, CancellationToken ct, string source = "library", string? language = null)
+    public async Task<PlanView> Generate(DateOnly start, CancellationToken ct, string source = "library", string? language = null, bool withPhotos = true)
     {
         await EnsureEmptyAsync(start, ct);
         if (source is "provider" or "local" or "auto")
         {
             var household = await settings.ReadAsync(ct);
-            var (menu, origin) = await Suggest(DinnerPrompt.Build(start, household, language), source, 7, ct);
-            return await SaveMenu(start, menu, household, origin, ct);
+            if (source == "local" && !agent.Online) throw new PlannerException(503, "Start den lokale MealPlanner-agent og prøv igen.");
+            var options = withPhotos ? await catalog.ForWeekAsync(household, 7, ct) : null;
+            var (menu, origin) = await Suggest(DinnerPrompt.Build(start, household, language), source, 7, options, ct);
+            return await SaveMenu(start, menu, household, origin, ct, options);
         }
         if (source != "library") throw PlannerException.Invalid("Unknown recipe source.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -63,7 +69,7 @@ public sealed class WeeksController(PlannerDbContext db, SettingsService setting
 
     private async Task SeedLibrary(CancellationToken ct)
     {
-        if (!await db.Recipes.AnyAsync(ct))
+        if (!await db.Recipes.AnyAsync(r => r.IsStandard || r.SourceSlug == null, ct))
         {
             var json = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
             foreach (var resource in new[] { "DecemberWeek", "MoreDinners" })
@@ -75,16 +81,25 @@ public sealed class WeeksController(PlannerDbContext db, SettingsService setting
         }
     }
 
-    private async Task<(WeekRecipes, string)> Suggest(string prompt, string source, int days, CancellationToken ct)
+    private async Task<(WeekRecipes, string)> Suggest(string prompt, string source, int days, List<PhotoRecipe>? options, CancellationToken ct)
     {
         if (source is not ("local" or "auto" or "provider")) throw PlannerException.Invalid("Ukendt opskriftskilde.");
-        var menu = source == "provider" ? null : await agent.TryGenerateAsync(prompt, ct, days);
-        var origin = menu is null ? "AI provider" : "Local agent";
-        if (menu is null && source == "local") throw new PlannerException(503, "Start den lokale MealPlanner-agent og prøv igen.");
-        menu ??= await ai.SuggestWeekAsync(prompt, ct);
-        if (!TryValidateModel(menu) || menu.Recipes.Length != days || menu.Recipes.Any(r => r is null))
-            throw new PlannerException(502, "AI-udbyderen returnerede en ufuldstændig madplan.");
-        return (menu, origin);
+        prompt += await recipes.ExclusionPromptAsync(ct);
+        if (options != null) prompt += FoodHeroCatalog.Instructions(options);
+        for (var attempt = 0; ; attempt++)
+        {
+            var menu = source == "provider" ? null : await agent.TryGenerateAsync(prompt, ct, days);
+            var origin = menu is null ? "AI provider" : "Local agent";
+            if (menu is null && source == "local") throw new PlannerException(503, "Start den lokale MealPlanner-agent og prøv igen.");
+            menu ??= await ai.SuggestWeekAsync(prompt, ct);
+            if (!TryValidateModel(menu) || menu.Recipes.Length != days || menu.Recipes.Any(r => r is null))
+                throw new PlannerException(502, "AI-udbyderen returnerede en ufuldstændig madplan.");
+            try { await recipes.EnsureNewAsync(menu.Recipes, ct); return (menu, origin); }
+            catch (PlannerException ex) when (ex.Status == 409 && attempt == 0)
+            {
+                prompt += "\nYour previous proposal contained a duplicate. Select other dishes. " + ex.Message;
+            }
+        }
     }
 
     [HttpPost("edit"), Authorize(Policy = "Plan")]
@@ -101,8 +116,9 @@ public sealed class WeeksController(PlannerDbContext db, SettingsService setting
             var oldNames = await db.RecipeRevisions.Where(r => ids.Contains(r.RecipeId) && r.Number == r.Recipe.LatestNumber)
                 .Select(r => r.Name).ToListAsync(token);
             var prompt = DinnerPrompt.Build(first, household, input.Language, count) + "\nChoose alternatives to " + JsonSerializer.Serialize(oldNames);
-            var (menu, _) = await Suggest(prompt, input.Source, count, token);
-            return await StoreDinners(first, menu, household, token);
+            var options = input.WithPhotos ? await catalog.ForWeekAsync(household, count, token) : null;
+            var (menu, _) = await Suggest(prompt, input.Source, count, options, token);
+            return await StoreDinners(first, menu, household, token, options);
         }, ct);
         return new { start };
     }
@@ -112,21 +128,35 @@ public sealed class WeeksController(PlannerDbContext db, SettingsService setting
     {
         await EnsureEmptyAsync(start, ct);
         if (menu.Recipes.Length != 7 || menu.Recipes.Any(r => r is null)) throw PlannerException.Invalid("Each day needs a recipe.");
-        return await SaveMenu(start, menu, await settings.ReadAsync(ct), "Household agent", ct);
+        List<PhotoRecipe>? options = null;
+        if (menu.Recipes.Any(r => r.SourceSlug != null))
+        {
+            await recipes.EnsureNewAsync(menu.Recipes, ct);
+            options = [];
+            foreach (var recipe in menu.Recipes)
+            {
+                if (recipe.SourceSlug == null || await catalog.ReadAsync(recipe.SourceSlug, ct) is not { } photo)
+                    throw new PlannerException(422, "Vælg en kilde med billede for hver af ugens retter.");
+                options.Add(photo);
+            }
+        }
+        return await SaveMenu(start, menu, await settings.ReadAsync(ct), "Household agent", ct, options);
     }
 
-    private async Task<PlanView> SaveMenu(DateOnly start, WeekRecipes menu, PlannerSettings household, string source, CancellationToken ct)
+    private async Task<PlanView> SaveMenu(DateOnly start, WeekRecipes menu, PlannerSettings household, string source, CancellationToken ct, List<PhotoRecipe>? options = null)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var meals = await StoreDinners(start, menu, household, ct);
+        await EnsureEmptyAsync(start, ct);
+        var meals = await StoreDinners(start, menu, household, ct, options);
         var plan = await plans.SaveAsync(null, default, new() { StartDate = start, EndDate = End(start), Meals = meals }, ct,
             new GenerationRecord { Source = source, GeneratedUtc = clock.GetUtcNow().UtcDateTime });
         await tx.CommitAsync(ct);
         return plan;
     }
 
-    private async Task<MealInput[]> StoreDinners(DateOnly start, WeekRecipes menu, PlannerSettings household, CancellationToken ct)
+    private async Task<MealInput[]> StoreDinners(DateOnly start, WeekRecipes menu, PlannerSettings household, CancellationToken ct, List<PhotoRecipe>? options)
     {
+        await recipes.EnsureNewAsync(menu.Recipes, ct);
         var meals = new List<MealInput>();
         foreach (var recipe in menu.Recipes)
         {
@@ -136,7 +166,8 @@ public sealed class WeeksController(PlannerDbContext db, SettingsService setting
                 recipe.NutritionPerServing.ProteinGrams < household.MinProtein || recipe.NutritionPerServing.ProteinGrams > household.MaxProtein ||
                 recipe.PreparationMinutes + recipe.CookingMinutes > minutes)
                 throw new PlannerException(422, $"The dinner for {date:yyyy-MM-dd} exceeds the household time or nutrition limits.");
-            var detail = await recipes.SaveAsync(null, default, recipe, ct);
+            var detail = options != null ? await illustrated.SaveAsync(recipe, options, ct) :
+                await recipes.SaveAsync(null, default, recipe, ct, generated: true);
             meals.Add(new(date, MealType.Dinner, detail.Recipe.Id, household.Servings, detail.Recipe.Revision));
         }
         return meals.ToArray();

@@ -23,6 +23,14 @@ builder.Services.AddSingleton<LocalKitchenAgent>();
 builder.Services.AddScoped<RecipeService>();
 builder.Services.AddScoped<ExampleWeekImporter>();
 builder.Services.AddScoped<RecipeImageService>();
+builder.Services.AddScoped<IllustratedRecipeService>();
+builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient<FoodHeroCatalog>(client => {
+    client.BaseAddress = new Uri("https://foodhero.org/");
+    client.Timeout = TimeSpan.FromSeconds(12);
+    client.MaxResponseContentBufferSize = RecipeImageService.MaxBytes;
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("MealPlanner/1.6 (+https://github.com/shareonline/MealPlanner)");
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<PlanService>();
 builder.Services.AddScoped<SettingsService>();
 builder.Services.AddDataProtection().SetApplicationName("MealPlanner");

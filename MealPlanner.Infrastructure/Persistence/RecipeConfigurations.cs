@@ -10,6 +10,9 @@ internal sealed class RecipeConfiguration : IEntityTypeConfiguration<Recipe>
     {
         b.Property(x => x.Id).ValueGeneratedNever();
         b.Property(x => x.Version).IsConcurrencyToken();
+        b.Property(x => x.IsStandard).HasDefaultValue(true);
+        b.Property(x => x.SourceSlug).HasMaxLength(200);
+        b.HasIndex(x => x.SourceSlug).IsUnique();
         b.HasMany(x => x.Revisions).WithOne(x => x.Recipe).HasForeignKey(x => x.RecipeId);
         b.HasOne(x => x.Image).WithOne().HasForeignKey<RecipeImage>(x => x.RecipeId);
         b.ToTable(t => t.HasCheckConstraint("ck_recipe_rating", """ "Rating" BETWEEN 1 AND 5 """));

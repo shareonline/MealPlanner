@@ -11,6 +11,8 @@ public sealed class Recipe
     public int LatestNumber { get; set; }
     public Guid Version { get; set; } = Guid.NewGuid();
     public bool Favorite { get; set; }
+    public bool IsStandard { get; set; } = true;
+    public string? SourceSlug { get; set; }
     public int? Rating { get; set; }
     public RecipeImage? Image { get; set; }
     public List<RecipeRevision> Revisions { get; } = [];

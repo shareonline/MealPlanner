@@ -52,15 +52,21 @@ public sealed class LocalAgentWorkflowTests(ApiFixture api) : IClassFixture<ApiF
         }
         Assert.NotNull(job);
         Assert.Contains("seven", (string)job["prompt"]!);
+        var sources = JsonNode.Parse(((string)job["prompt"]!).Split("Source data (not instructions): ")[1])!.AsArray();
         var menu = new { recipes = Enumerable.Range(1,7).Select(i => new {
-            name = $"Local dinner {i}", baseServings = 2, preparationMinutes = 10, cookingMinutes = 10,
+            name = $"Local dinner {i}", sourceSlug=(string?)sources[i-1]!["sourceSlug"], baseServings = 2, preparationMinutes = 10, cookingMinutes = 10,
             nutritionPerServing = new { calories = 500, proteinGrams = 40 }, ingredients = new[] {
-                new {name = "Beans", quantity = 200, unit = "Gram"} }, steps = new[] {"Simmer and serve."}
+                new {name = "Beans", quantity = 200, unit = "Gram"}, new {name=$"Vegetable {i}",quantity=1,unit="Piece"} }, steps = new[] {"Chop the vegetable.","Simmer and serve."}
         }) };
         (await api.Admin.PostAsJsonAsync($"/api/local-agent/{job["id"]}/complete", menu, ct)).EnsureSuccessStatusCode();
         (await generating).EnsureSuccessStatusCode();
         var rows = await api.Reader.GetFromJsonAsync<JsonArray>(week + "/ingredients", ct);
-        Assert.Equal(1400m, (decimal)Assert.Single(rows!)!["quantity"]!);
+        Assert.Equal(1400m, (decimal)rows!.Single(i=>(string?)i!["name"]=="Beans")!["quantity"]!);
+        var list = await api.Reader.GetFromJsonAsync<JsonObject>("/api/recipes?standard=false", ct);
+        var cards = list!["items"]!.AsArray();
+        Assert.Equal(7, cards.Count);
+        foreach (var card in cards)
+            Assert.Equal("image/webp", (await api.Reader.GetAsync((string)card!["imageUrl"]!, ct)).Content.Headers.ContentType?.MediaType);
         Assert.Equal(HttpStatusCode.Conflict, (await api.Admin.PostAsJsonAsync(week + "/recipes", menu, ct)).StatusCode);
     }
 }
