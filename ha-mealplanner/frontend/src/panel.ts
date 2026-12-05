@@ -1,4 +1,6 @@
 import {LitElement, css, html, nothing} from "lit";
+import {html as staticHtml} from "lit/static-html.js";
+import {panelName, workspaceTag} from "./elements";
 import "./workspace";
 import {repeat} from "lit/directives/repeat.js";
 import {weekEntities, words} from "./model";
@@ -23,9 +25,9 @@ class MealPlannerPanel extends LitElement {
     return html`<header><ha-menu-button .hass=${hass} .narrow=${this.narrow}></ha-menu-button>MealPlanner</header>
       <main>${entities.length ? repeat(entities, entity => entity, entity => {
         const title = entities.length > 1 ? hass.states[entity].attributes.friendly_name || entity : undefined;
-        return html`<mealplanner-workspace .entity=${entity} .heading=${title} .hass=${hass}></mealplanner-workspace>`;
+        return staticHtml`<${workspaceTag} .entity=${entity} .heading=${title} .hass=${hass}></${workspaceTag}>`;
       }) : html`<p role="status">${words(hass.language).noWeek}</p>`}</main>`;
   }
 }
 
-if (!customElements.get("mealplanner-panel")) customElements.define("mealplanner-panel", MealPlannerPanel);
+if (!customElements.get(panelName)) customElements.define(panelName, MealPlannerPanel);

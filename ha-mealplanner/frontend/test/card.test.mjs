@@ -5,10 +5,19 @@ import {after, before, test} from "node:test";
 import {chromium} from "playwright";
 
 const bundle = await readFile(new URL("../../../custom_components/mealplanner/www/mealplanner-card.js",import.meta.url));
+const manifest = JSON.parse(await readFile(new URL("../../../custom_components/mealplanner/manifest.json",import.meta.url)));
+const suffix = manifest.version.replaceAll(".", "-");
+const panelName = "mealplanner-panel-" + suffix;
+const calendarName = "mealplanner-calendar-" + suffix;
+const previousBundle = process.env.MEALPLANNER_TEST_PREVIOUS_BUNDLE
+  ? await readFile(process.env.MEALPLANNER_TEST_PREVIOUS_BUNDLE)
+  : 'for (const name of ["mealplanner-panel","mealplanner-workspace","mealplanner-week-card"]) customElements.define(name, class extends HTMLElement {});';
 const image = Buffer.from("UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAwAAUAmJYwCdAIigAD+8U2tcXNkRRYYTA7AAAA=","base64");
 let browser, server, origin, requests = [], failRecipe = false;
 before(async () => {
   server = createServer((req,res) => {
+    if (req.url === "/upgrade") return res.end("<!doctype html><title>Upgrade</title>");
+    if (req.url === "/previous.js") { res.setHeader("Content-Type","text/javascript"); return res.end(previousBundle); }
     if (req.url === "/card.js") { res.setHeader("Content-Type","text/javascript"); return res.end(bundle); }
     if (req.url.startsWith("/api/mealplanner/")) {
       requests.push(req.url);
@@ -34,19 +43,20 @@ after(async () => {await browser?.close(); await new Promise(resolve => server?.
 async function setup(width, config = {}) {
   const page = await browser.newPage({viewport:{width,height:900}});
   await page.goto(origin);
-  await page.evaluate(async config => {
+  await page.evaluate(async ({config, panelName}) => {
+    window.panelName = panelName;
     await customElements.whenDefined("mealplanner-week-card");
     const card = document.querySelector("mealplanner-week-card");
     const meal = {date:"2026-12-05",type:"Dinner",id:"a35f59ad-e075-4688-9d4c-9a4f158c6dd5",revision:2,version:"v1",image:true,
       name:"Svinemørbrad med hasselbackkartofler",description:"Med grønne bønner",minutes:25,servings:2,cook_servings:4,leftover_from:null,
       nutrition:{calories:500,proteinGrams:40,carbohydrateGrams:50,fatGrams:10}};
     const meals = [meal,{...meal,date:"2026-12-06",name:"Chili con carne",revision:1}];
-    window.home = {language:"da",themes:{darkMode:false},states:{"sensor.household_week":{state:"2",
+    window.home = {language:"da",themes:{darkMode:false},panels:{"mealplanner-2":{config:{_panel_custom:{name:panelName}}}},states:{"sensor.household_week":{state:"2",
       attributes:{mealplanner_week:true,today:meal.date,start_date:meal.date,end_date:"2026-12-11",meals}}},
       fetchWithAuth:(url,opts) => fetch(url,{...opts,headers:{Authorization:"Bearer test-ha-session"}})};
     card.setConfig({entity:"sensor.household_week",...config});
     card.hass = window.home;
-  },config);
+  },{config, panelName});
   return page;
 }
 
@@ -87,7 +97,9 @@ test("tablet grid, error recovery, empty week and unavailable states",async () =
       const card = document.querySelector("mealplanner-week-card");
       card.hass = {...window.home,themes:{darkMode:true},states:{"sensor.household_week":{state:"0",attributes:{...current.attributes,meals:[]}}}};
     });
-    await page.getByText("Der er ingen måltider i denne uge.").waitFor();
+    await page.getByRole("table").getByText("Intet måltid planlagt").first().waitFor();
+    assert.equal(await page.getByRole("row").count(), 7);
+    assert.equal(await page.getByRole("link",{name:"Åbn madplanlæggeren"}).getAttribute("href"),"/mealplanner-2");
     assert(await page.locator("mealplanner-week-card").evaluate(el => el.hasAttribute("dark")));
     await page.evaluate(() => {document.querySelector("mealplanner-week-card").hass = {...window.home, states:{"sensor.household_week":{state:"unavailable",attributes:{}}}};});
     await page.getByRole("status").getByText("MealPlanner er utilgængelig.").waitFor();
@@ -117,23 +129,23 @@ test("sidebar discovers visible plans and preserves an open recipe across state 
   const page = await setup(390);
   try {
     await page.evaluate(() => {
-      const panel = document.createElement("mealplanner-panel");
+      const panel = document.createElement(window.panelName);
       document.querySelector("mealplanner-week-card").replaceWith(panel);
       panel.hass = {...window.home, states: {}};
       panel.narrow = true;
     });
     await page.getByRole("status").getByText("Ingen ugesensor fra MealPlanner er tilgængelig.").waitFor();
-    await page.evaluate(() => { document.querySelector("mealplanner-panel").hass = window.home; });
+    await page.evaluate(() => { document.querySelector(window.panelName).hass = window.home; });
     await page.getByRole("button", {name: /Vis opskrift/}).click();
     await page.getByRole("dialog").getByText("Cook and serve.").waitFor();
     await page.evaluate(() => {
-      document.querySelector("mealplanner-panel").hass = {...window.home, states: {...window.home.states}};
+      document.querySelector(window.panelName).hass = {...window.home, states: {...window.home.states}};
     });
     assert(await page.getByRole("dialog").isVisible());
     await page.keyboard.press("Escape");
     await page.evaluate(() => {
       const week = window.home.states["sensor.household_week"];
-      document.querySelector("mealplanner-panel").hass = {...window.home, states: {
+      document.querySelector(window.panelName).hass = {...window.home, states: {
         "sensor.household_week": week,
         "sensor.cabin": {...week, attributes: {...week.attributes, friendly_name: "Sommerhus"}},
         "binary_sensor.meal_reminder": {state: "on", attributes: {mealplanner_week: true}},
@@ -141,10 +153,33 @@ test("sidebar discovers visible plans and preserves an open recipe across state 
       }};
     });
     await page.getByRole("heading", {name: "Sommerhus"}).waitFor();
-    assert.equal(await page.locator("mealplanner-week-card").count(), 2);
-    await page.evaluate(() => { document.querySelector("mealplanner-panel").hass = window.home; });
+    assert.equal(await page.locator(calendarName).count(), 2);
+    await page.evaluate(() => { document.querySelector(window.panelName).hass = window.home; });
     await page.getByRole("heading", {name: "Sommerhus"}).waitFor({state: "detached"});
-    assert.equal(await page.locator("mealplanner-week-card").count(), 1);
+    assert.equal(await page.locator(calendarName).count(), 1);
+  } finally { await page.close(); }
+});
+
+test("an already loaded sidebar and dashboard card cannot mask the new calendar", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(origin + "/upgrade");
+    await page.evaluate(async panelName => {
+      await import("/previous.js");
+      const previousPanel = customElements.get("mealplanner-panel");
+      const previousCard = customElements.get("mealplanner-week-card");
+      if (!previousPanel || !previousCard) throw new Error("Missing previous release");
+      await import("/card.js");
+      if (customElements.get("mealplanner-week-card") !== previousCard) throw new Error("Existing dashboard card changed");
+      const panel = document.createElement(panelName);
+      panel.hass = {language:"en", user:{is_admin:true}, states:{"sensor.week":{state:"0",attributes:{
+        mealplanner_week:true, today:"2026-12-05", start_date:"2026-12-05", end_date:"2026-12-11", meals:[]
+      }}}};
+      document.body.append(panel);
+    }, panelName);
+    await page.getByRole("button", {name:"Generate week"}).waitFor();
+    assert.equal(await page.getByRole("table").getByRole("row").count(), 7);
+    assert.equal(await page.getByText("No meal planned", {exact:true}).count(), 7);
   } finally { await page.close(); }
 });
 
@@ -155,7 +190,7 @@ test("empty sidebar week, percentages, generation and combined ingredients on mo
       const home = window.home;
       const entity = "sensor.household_week";
       const full = home.states[entity];
-      const panel = document.createElement("mealplanner-panel");
+      const panel = document.createElement(window.panelName);
       document.querySelector("mealplanner-week-card").replaceWith(panel);
       home.user = {is_admin: true};
       const empty = {...full.attributes, meals: []};

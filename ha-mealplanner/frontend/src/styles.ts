@@ -13,6 +13,7 @@ export const styles = css`
   h1,h2,h3,p {margin:0} h1,.dish-title,dialog h2 {font-family:Georgia,"Times New Roman",serif;font-weight:500;letter-spacing:-.035em}
   h1 {font-size:clamp(28px,6cqi,43px);line-height:1.04}
   .range,.meta,.muted,.empty {color:var(--mp-muted)} .range {font-size:.85rem}
+  a {color:var(--mp-accent);font-weight:600}
   .body {padding:0 var(--mp-space) var(--mp-space)}
   .week-table {width:100%;border-collapse:collapse;color:var(--mp-ink);font:inherit;font-size:.94rem;margin-top:6px}
   .week-table .weekday {display:block;text-transform:capitalize}

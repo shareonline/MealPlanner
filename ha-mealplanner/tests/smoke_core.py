@@ -74,7 +74,10 @@ async def verify(hass, url, token, port):
     panel = hass.data[frontend.DATA_PANELS]["mealplanner"]
     assert panel.sidebar_title == "MealPlanner" and not panel.require_admin
     panel_module = panel.config["_panel_custom"]
-    assert panel_module["name"] == "mealplanner-panel"
+    integration = await loader.async_get_integration(hass, "mealplanner")
+    version = str(integration.version)
+    assert panel_module["name"] == f"mealplanner-panel-{version.replace('.', '-')}"
+    assert panel_module["module_url"] == f"/mealplanner-static/{version}/mealplanner-card.js"
     registry = er.async_get(hass)
     entities = er.async_entries_for_config_entry(registry, entry.entry_id)
     assert len(entities) == 11, [e.entity_id for e in entities]

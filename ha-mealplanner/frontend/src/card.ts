@@ -3,6 +3,7 @@ import {repeat} from "lit/directives/repeat.js";
 import {addDays, apiPath, label, number, prettyDate, weekEntities, words} from "./model";
 import type {CardConfig, Hass, Meal, RecipeDetail, Week} from "./model";
 import {styles} from "./styles";
+import {calendarName, panelName} from "./elements";
 import "./photo";
 import "./editor";
 import "./panel";
@@ -36,7 +37,7 @@ export class MealPlannerCard extends LitElement {
     const old = this.home, entity = this.config?.entity || "";
     this.home = value;
     if (old?.states[entity] === value.states[entity] && old?.language === value.language &&
-        old?.themes?.darkMode === value.themes?.darkMode) return;
+        old?.themes?.darkMode === value.themes?.darkMode && old?.panels === value.panels) return;
     this.toggleAttribute("dark", !!value.themes?.darkMode);
     const state = value.states[entity];
     if (this.selected && (!state || state.state === "unavailable" ||
@@ -93,17 +94,19 @@ export class MealPlannerCard extends LitElement {
   }
   private week(data: Week) {
     const cfg = this.config!, t = this.t;
+    const planner = !cfg.calendar && !data.meals.length && Object.keys(this.home?.panels ?? {}).find(
+      path => this.home?.panels?.[path].config?._panel_custom?.name === panelName);
     const hero = cfg.highlight_today === false ? undefined : data.meals.find(m => m.date === data.today && m.type === "Dinner");
     const others = data.meals.filter(m => m !== hero);
     const avg = (key: "calories" | "proteinGrams") => number(data.meals.reduce((sum,m) => sum + m.nutrition[key],0)/data.meals.length,this.locale);
     return html`<header><h1>${cfg.title || t.title}</h1><span class="range">${prettyDate(data.start_date,this.locale,{day:"numeric",month:"short"})}
       – ${prettyDate(data.end_date,this.locale,{day:"numeric",month:"short",year:"numeric"})}</span></header>
       <div class="body">
+        ${planner ? html`<p><a href=${"/" + encodeURIComponent(planner)}>${t.openPlanner}</a></p>` : nothing}
         ${hero ? this.hero(hero) : cfg.highlight_today !== false && data.today >= data.start_date && data.today <= data.end_date && data.meals.length ? html`<p class="empty">${t.none}</p>` : nothing}
-        ${cfg.calendar ? this.calendar(data) : others.length ? html`<h2 class="section-title">${t.week}</h2>
+        ${cfg.calendar || !data.meals.length ? this.calendar(data) : others.length ? html`<h2 class="section-title">${t.week}</h2>
           <div class="rows ${cfg.layout === "grid" ? "grid" : ""}" style=${"--mp-cols:" + (cfg.columns ?? 2)}>
           ${repeat(others,m => m.date + m.type,m => this.row(m))}</div>` : nothing}
-        ${!cfg.calendar && !data.meals.length ? html`<p class="empty">${t.empty}</p>` : nothing}
         ${data.meals.length && (cfg.show_calories !== false || cfg.show_protein !== false) ? html`<footer class="summary">
           <span>${t.average}</span>${cfg.show_calories !== false ? html`<strong>${avg("calories")} kcal</strong>` : nothing}
           ${cfg.show_protein !== false ? html`<strong>${avg("proteinGrams")} g ${t.protein}</strong>` : nothing}</footer>` : nothing}
@@ -168,6 +171,7 @@ export class MealPlannerCard extends LitElement {
   }
 }
 if (!customElements.get("mealplanner-week-card")) customElements.define("mealplanner-week-card", MealPlannerCard);
+if (!customElements.get(calendarName)) customElements.define(calendarName, class extends MealPlannerCard {});
 const catalog = (window as Window & {customCards?: {type:string;name:string;description:string;preview:boolean}[]});
 catalog.customCards ??= [];
 if (!catalog.customCards.some(card => card.type === "mealplanner-week-card"))

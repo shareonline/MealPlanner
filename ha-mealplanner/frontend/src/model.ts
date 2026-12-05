@@ -18,6 +18,7 @@ export interface RecipeDetail {
 export interface Hass {
   language: string;
   user?: {is_admin: boolean};
+  panels?: Record<string, {config?: {_panel_custom?: {name?: string}} | null}>;
   themes?: { darkMode: boolean };
   states: Record<string, { state: string; attributes: Partial<Week> & {friendly_name?: string} }>;
   fetchWithAuth(path: string, init?: RequestInit): Promise<Response>;
@@ -56,7 +57,7 @@ const en = {
   manage_key:"To plan meals, reconfigure MealPlanner with the server’s admin key (mealplanner key show admin).",
   update_api:"Update the MealPlanner API in the container with mealplanner update.",
   unreachable:"Could not reach the server or agent.", auth:"The server rejected its key.",
-  none:"No dinner planned for today.", empty:"No meals planned for this week.", offline:"MealPlanner is unavailable.",
+  none:"No dinner planned for today.", openPlanner:"Open meal planner", offline:"MealPlanner is unavailable.",
   noWeek:"No MealPlanner week sensor is available.", missing:"Select a MealPlanner week sensor in the card settings.", close:"Close", retry:"Try again",
   details:"View recipe", loading:"Loading recipe…", failed:"The recipe could not be loaded.",
   ingredients:"Ingredients", method:"Method", nutrition:"Nutrition per serving", servings:"servings",
@@ -80,7 +81,7 @@ const da: typeof en = {
   manage_key:"For at skrive til madplanen skal du rekonfigurere MealPlanner med serverens administratornøgle (mealplanner key show admin).",
   update_api:"Opdatér MealPlanner-API’et i containeren med mealplanner update.",
   unreachable:"Kunne ikke kontakte serveren eller agenten.", auth:"Serveren afviste nøglen.",
-  none:"Ingen aftensmad planlagt i dag.", empty:"Der er ingen måltider i denne uge.", offline:"MealPlanner er utilgængelig.",
+  none:"Ingen aftensmad planlagt i dag.", openPlanner:"Åbn madplanlæggeren", offline:"MealPlanner er utilgængelig.",
   noWeek:"Ingen ugesensor fra MealPlanner er tilgængelig.", missing:"Vælg en ugesensor fra MealPlanner i kortets indstillinger.", close:"Luk", retry:"Prøv igen",
   details:"Vis opskrift", loading:"Henter opskrift…", failed:"Opskriften kunne ikke hentes.",
   ingredients:"Ingredienser", method:"Fremgangsmåde", nutrition:"Næring pr. portion", servings:"portioner",

@@ -64,6 +64,8 @@ jobs:
         working-directory: ha-mealplanner/frontend
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -74,7 +76,11 @@ jobs:
       - run: pnpm run build
       - run: git diff --exit-code -- ../../custom_components/mealplanner/www
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test
+      - name: Test the dashboard and upgrading an open v1.2.0 sidebar
+        run: |
+          export MEALPLANNER_TEST_PREVIOUS_BUNDLE="$RUNNER_TEMP/mealplanner-v1.2.0.js"
+          git show v1.2.0:custom_components/mealplanner/www/mealplanner-card.js > "$MEALPLANNER_TEST_PREVIOUS_BUNDLE"
+          pnpm test
 
   hacs:
     runs-on: ubuntu-latest

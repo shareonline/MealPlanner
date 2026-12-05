@@ -1,4 +1,6 @@
 import {LitElement, css, html, nothing} from "lit";
+import {html as staticHtml} from "lit/static-html.js";
+import {calendarTag, workspaceName} from "./elements";
 import {guard} from "lit/directives/guard.js";
 import type {PropertyValues} from "lit";
 import {addDays, label, number, words} from "./model";
@@ -209,10 +211,10 @@ class MealPlannerWorkspace extends LitElement {
       ${this.busy || this.message ? html`<p role=${this.error ? "alert" : "status"}>
         ${this.busy ? (this.generating ? t.planning : t.working) : this.message}
         ${this.error && this.needsKey ? html`<a href="/config/integrations/integration/mealplanner">${t.integration}</a>` : nothing}</p>` : nothing}</div>` : nothing}
-      ${!this.next || data ? html`<mealplanner-week-card
+      ${!this.next || data ? staticHtml`<${calendarTag}
         .cardConfig=${guard([this.entity,this.heading], () => ({entity:this.entity,title:this.heading,calendar:true}))}
-        .hass=${home}></mealplanner-week-card>` : nothing}`;
+        .hass=${home}></${calendarTag}>` : nothing}`;
   }
 }
 
-if (!customElements.get("mealplanner-workspace")) customElements.define("mealplanner-workspace", MealPlannerWorkspace);
+if (!customElements.get(workspaceName)) customElements.define(workspaceName, MealPlannerWorkspace);

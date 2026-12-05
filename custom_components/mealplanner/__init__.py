@@ -22,8 +22,9 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 class SidebarPanel:
     """Share one sidebar page across the configured MealPlanner servers."""
 
-    def __init__(self, module_url):
+    def __init__(self, module_url, component_name):
         self.module_url = module_url
+        self.component_name = component_name
         self.entries = set()
         self.path = DOMAIN
 
@@ -35,7 +36,7 @@ class SidebarPanel:
                 self.path = f"{DOMAIN}-{suffix}"
                 suffix += 1
             await panel_custom.async_register_panel(
-                hass, frontend_url_path=self.path, webcomponent_name="mealplanner-panel",
+                hass, frontend_url_path=self.path, webcomponent_name=self.component_name,
                 sidebar_title="MealPlanner", sidebar_icon="mdi:silverware-fork-knife",
                 module_url=self.module_url,
             )
@@ -52,12 +53,15 @@ class SidebarPanel:
 
 async def async_setup(hass, config):
     integration = await async_get_integration(hass, DOMAIN)
+    version = str(integration.version)
+    module_url = f"/mealplanner-static/{version}/mealplanner-card.js"
+    bundle = str(Path(__file__).parent / "www" / "mealplanner-card.js")
     await hass.http.async_register_static_paths([
-        StaticPathConfig(CARD_URL, str(Path(__file__).parent / "www" / "mealplanner-card.js"), False)
+        StaticPathConfig(CARD_URL, bundle, False),
+        StaticPathConfig(module_url, bundle, False),
     ])
-    module_url = f"{CARD_URL}?v={integration.version}"
     frontend.add_extra_js_url(hass, module_url)
-    hass.data[DOMAIN] = SidebarPanel(module_url)
+    hass.data[DOMAIN] = SidebarPanel(module_url, f"mealplanner-panel-{version.replace('.', '-')}")
     hass.http.register_view(RecipeView())
     hass.http.register_view(WeekView())
     return True
