@@ -6,9 +6,16 @@ import sys
 
 assert sys.argv[1] == "exec"
 prompt = sys.stdin.read()
-assert "Create one dinner recipe" in prompt
 recipe = {"name": "Bønnegryde fra containertesten", "baseServings": 2, "cookingMinutes": 20,
           "nutritionPerServing": {"calories": 500, "proteinGrams": 40},
           "ingredients": [{"name": "Bønner", "quantity": 300, "unit": "Gram"}],
           "steps": ["Lad bønnerne simre."]}
-Path(sys.argv[sys.argv.index("-o") + 1]).write_text(json.dumps({"recipes": [recipe if "Danish" in prompt else {}]}))
+if "Create one practical recipe" in prompt:
+    result = recipe
+elif "Choose one recipe ID" in prompt:
+    data = json.loads(prompt.split("\n", 1)[1])
+    result = {"ids": [day["choices"][0]["id"] for day in data["menu"]]}
+else:
+    assert "Create one dinner recipe" in prompt
+    result = {"recipes": [recipe if "Danish" in prompt else {}]}
+Path(sys.argv[sys.argv.index("-o") + 1]).write_text(json.dumps(result))

@@ -106,7 +106,8 @@ class WeekView(HomeAssistantView):
                 result = await client.request("POST", "kitchen/workers", body={"name": body["name"]})
                 result["url"] = client.base
             elif action == "connection-test":
-                result = await client.request("POST", "kitchen/connection/test", timeout=210)
+                result = await client.request("POST", "kitchen/connection/test",
+                                              params={"language": "en" if body.get("language") == "en" else "da"}, timeout=210)
             elif action == "codex-test":
                 language = "en" if body.get("language") == "en" else "da"
                 result = await client.request("POST", "kitchen/connection/test-codex",
@@ -191,7 +192,7 @@ class WeekView(HomeAssistantView):
         except Missing:
             return web.json_response({"code": "missing_recipe" if action == "recipe" else "update_api"}, status=404)
         except RequestRejected as err:
-            if action == "codex-test":
+            if action == "codex-test" or (action == "connection-test" and err.target == "codex"):
                 code = {409: "codex_busy", 502: "codex_failed", 503: "codex_offline", 504: "codex_timeout"}.get(err.status)
                 if code:
                     return web.json_response({"code": code}, status=err.status)

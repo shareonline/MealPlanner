@@ -386,7 +386,7 @@ def setup_codex():
     run("systemctl", "restart", AGENT_UNIT.name)
     run("systemctl", "enable", AGENT_UNIT.name)
     print("Agenten er forbundet til MealPlanner og starter automatisk efter genstart. "
-          "Vælg ‘Lokal Codex eller Claude’ som opskriftskilde i Home Assistant.")
+          "Vælg ‘Serverens opsætning’ under AI-forbindelse i Home Assistant, og tryk ‘Test den gemte forbindelse’.")
 
 
 def menu():

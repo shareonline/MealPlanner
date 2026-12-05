@@ -17,13 +17,23 @@ public sealed class KitchenConfiguration(PlannerDbContext db, IDataProtectionPro
     IHttpClientFactory clients, LocalKitchenAgent worker, AiOptions defaults, IConfiguration config)
 {
     private readonly IDataProtector keys = protection.CreateProtector("MealPlanner.KitchenConnection.v1");
+    private string ServerTarget => worker.ContainerConfigured ? "codex" :
+        !string.IsNullOrWhiteSpace(defaults.ClaudeKey) && !string.IsNullOrWhiteSpace(defaults.ClaudeModel) ? "anthropic" :
+        !string.IsNullOrWhiteSpace(defaults.Key) && !string.IsNullOrWhiteSpace(defaults.TextModel) ? "openai" : "none";
+
+    public async Task<string> SavedTargetAsync(CancellationToken ct)
+    {
+        var provider = await db.KitchenConnections.Select(c => c.Provider).SingleAsync(ct);
+        return provider == "environment" ? ServerTarget : provider;
+    }
 
     public async Task<object> StatusAsync(CancellationToken ct)
     {
         var row = await db.KitchenConnections.AsNoTracking().SingleAsync(ct);
         return new { row.Provider, row.Model, row.ImageModel, row.Endpoint, row.Version, hasKey = row.ProtectedKey is not null,
             scheduledAi = row.ScheduledAi ?? config.GetValue<bool>("OpenAI:UseForScheduledPlans"),
-            workerOnline = worker.Online, environmentConfigured = !string.IsNullOrEmpty(defaults.Key) || !string.IsNullOrEmpty(defaults.ClaudeKey) };
+            workerOnline = worker.Online, containerOnline = worker.ContainerOnline, serverTarget = ServerTarget,
+            environmentConfigured = ServerTarget != "none" };
     }
 
     public async Task<object> SaveAsync(ConnectionInput input, CancellationToken ct)
@@ -61,7 +71,9 @@ public sealed class KitchenConfiguration(PlannerDbContext db, IDataProtectionPro
     public async Task<AiKitchen?> TextClientAsync(CancellationToken ct)
     {
         var row = await db.KitchenConnections.AsNoTracking().SingleAsync(ct);
-        if (row.Provider == "environment") return null;
+        if (row.Provider == "environment")
+            return ServerTarget == "codex" ? new(clients.CreateClient("ConfiguredKitchen"), new(null, null, null),
+                containerText: worker.GenerateJsonAsync) : null;
         var client = clients.CreateClient("ConfiguredKitchen");
         var key = row.ProtectedKey is null ? null : keys.Unprotect(row.ProtectedKey);
         if (row.Provider == "anthropic")

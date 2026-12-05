@@ -13,9 +13,10 @@ class ApiError(Exception):
 
 
 class RequestRejected(ApiError):
-    def __init__(self, status, message):
+    def __init__(self, status, message, target=None):
         super().__init__(message)
         self.status = status
+        self.target = target
 
 
 class InvalidAuth(ApiError):
@@ -64,11 +65,13 @@ class PlannerClient:
                     raise Missing("Resource not found")
                 if response.status >= 400:
                     detail = f"MealPlanner returned HTTP {response.status}"
+                    target = None
                     if response.content_type in ("application/problem+json", "application/json"):
                         problem = await response.json(content_type=None)
                         if isinstance(problem, dict):
                             detail = str(problem.get("title") or detail)[:300]
-                    raise RequestRejected(response.status, detail)
+                            target = problem.get("target")
+                    raise RequestRejected(response.status, detail, target)
                 if response.status == 204:
                     return None
                 if response.status not in (200, 201):

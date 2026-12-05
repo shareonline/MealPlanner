@@ -5,7 +5,7 @@ import {version} from "../../../custom_components/mealplanner/manifest.json";
 
 export type Translate = (danish:string, english:string) => string;
 export interface Connection {
-  provider:string; version:string; model:string; imageModel:string; scheduledAi:boolean; endpoint:string; hasKey:boolean; environmentConfigured:boolean; workerOnline:boolean
+  provider:string; version:string; model:string; imageModel:string; scheduledAi:boolean; endpoint:string; hasKey:boolean; serverTarget?:string; containerOnline:boolean; workerOnline:boolean
 }
 export interface Member {id:string; name:string; role?:string; hasToken?:boolean}
 export interface Membership {users:Member[]; grants:Member[]}
@@ -20,20 +20,31 @@ function formValues(event:SubmitEvent) {
   return Object.fromEntries(new FormData(event.currentTarget as HTMLFormElement)) as Record<string,string>;
 }
 
-export function aiForm(c:Connection, provider:string, tr:Translate, change:(value:string)=>void, save:(body:unknown)=>void, pair:(name:string)=>void, test:()=>void, codexTest:TemplateResult) {
+interface ConnectionActions {
+  change:(value:string)=>void; save:(body:unknown)=>void; pair:(name:string)=>void;
+  edit:()=>void; test:(containerOnly:boolean)=>void; busy:boolean; dirty:boolean;
+  testing:"saved"|"container"|undefined; feedback:TemplateResult;
+}
+
+export function aiForm(c:Connection, provider:string, tr:Translate, actions:ConnectionActions) {
   const same = c.provider === provider;
-  return html`<section><h3>${tr("AI-forbindelse","AI connection")}</h3>
-    <form class="detail-form" @submit=${(e:SubmitEvent) => {
+  const server = provider === "environment";
+  return html`<section class="ai-settings"><h3>${tr("AI-forbindelse","AI connection")}</h3>
+    <form @input=${actions.edit} @change=${actions.edit} @submit=${(e:SubmitEvent) => {
       const fields = formValues(e);
-      save({version:c.version, provider, model:fields.model || "", endpoint:fields.endpoint || "",
+      actions.save({version:c.version, provider, model:fields.model || "", endpoint:fields.endpoint || "",
         apiKey:fields.key || null, clearKey:fields.clear === "on",imageModel:fields.imageModel || "",scheduledAi:fields.scheduledAi==="on"});
     }}>
-    <label>${tr("Udbyder","Provider")}<select @change=${(e:Event)=>change((e.target as HTMLSelectElement).value)}>
+    <fieldset class="detail-form" ?disabled=${actions.busy}>
+    <label>${tr("Udbyder","Provider")}<select @change=${(e:Event)=>actions.change((e.target as HTMLSelectElement).value)}>
       ${[["environment",tr("Serverens opsætning","Server configuration")],["openai","OpenAI"],["anthropic","Anthropic (Claude)"],
         ["local",tr("Lokal AI-server (OpenAI-kompatibel)","Local AI server (OpenAI compatible)")]].map(([v,n])=>
         html`<option value=${v} ?selected=${provider===v}>${n}</option>`)}</select></label>
-    ${provider === "environment" ? html`<p>${c.environmentConfigured ? tr("Serveren har en udbydernøgle.","A provider key is configured on the server.") :
-        tr("Vælg en udbyder ovenfor for at tilføje en API-nøgle eller en lokal model.","Choose a provider above to add an API key or local model.")}</p>` : html`
+    ${server ? html`<div class="server-status">${c.serverTarget === "codex" ? html`<strong>${tr("Codex i containeren","Codex in the container")}</strong>
+        <span>${c.containerOnline ? tr("Tilsluttet · bruger dit Codex-login","Connected · using your Codex login") : tr("Offline · tjek tjenesten mealplanner-codex i containeren","Offline · check the mealplanner-codex service in the container")}</span>` :
+        c.serverTarget === "none" ? html`<span>${tr("Forbind Codex ved at køre","Connect Codex by running")} <code>mealplanner codex setup</code> ${tr("i containeren, eller vælg en udbyder ovenfor.","in the container, or choose a provider above.")}</span>` :
+        c.serverTarget ? html`<strong>${c.serverTarget === "anthropic" ? "Anthropic (Claude)" : "OpenAI"}</strong><span>${tr("Bruger serverens model og API-nøgle.","Using the server’s model and API key.")}</span>` :
+        tr("Opdatér containeren med mealplanner update for at se serverens forbindelse.","Run mealplanner update in the container to see its connection.")}</div>` : html`
       ${provider === "local" ? html`<label>${tr("Serveradresse inkl. /v1","Server URL including /v1")}<input type="url" name="endpoint" required
         placeholder="http://ollama:11434/v1" .value=${same ? c.endpoint : ""}></label>` : nothing}
       <label>Model<input name="model" required maxlength="200" .value=${same ? c.model : ""}></label>
@@ -42,16 +53,19 @@ export function aiForm(c:Connection, provider:string, tr:Translate, change:(valu
         placeholder=${same && c.hasKey ? tr("Gemt · lad feltet stå tomt for at beholde nøglen","Saved · leave blank to keep the key") : ""}
         ?required=${provider !== "local" && !(same && c.hasKey)}></label>
       ${provider==="local" && same && c.hasKey ? html`<label><input type="checkbox" name="clear">${tr("Fjern gemt nøgle","Remove saved key")}</label>` : nothing}`}
-    <label><input type="checkbox" name="scheduledAi" .checked=${c.scheduledAi}>${tr("Brug AI til automatisk planlægning","Use AI for scheduled plans")}</label>
-    <button>${tr("Gem AI-forbindelse","Save AI connection")}</button>
-    <button type="button" @click=${test}>${tr("Test den gemte forbindelse","Test saved connection")}</button></form>
-    <h3>${tr("Lokal Codex- eller Claude-agent","Local Codex or Claude agent")}</h3>
-    <p>${c.workerOnline ? tr("Agenten er tilsluttet.","The agent is online.") : tr("Ingen agent har meldt sig de seneste 20 sekunder.","No agent has connected in the last 20 seconds.")}</p>
-    ${codexTest}
-    <p>${tr("Vil du køre Codex i MealPlanner-containeren? Åbn containerens terminal og kør","To run Codex in the MealPlanner container, open its terminal and run")} <code>mealplanner codex setup</code>. ${tr("Vælg derefter Lokal Codex eller Claude som opskriftskilde. Du kan også starte agenten på din egen computer med vejledningen nedenfor.","Then select local Codex or Claude as your recipe source. To run the worker on your own computer, follow the instructions below.")}</p>
-    <form class="member-form" @submit=${(e:SubmitEvent)=>pair(formValues(e).name)}><label>${tr("Agentens navn","Worker name")}
-      <input name="name" required maxlength="120" placeholder="Køkken-PC"></label><button>${tr("Opret agentnøgle","Create worker key")}</button></form>
-    <a target="_blank" rel="noopener" href=${`https://github.com/shareonline/MealPlanner/blob/v${version}/agents/README.md`}>${tr("Åbn agentvejledningen","Open worker instructions")}</a></section>`;
+    <label class="check-row"><input type="checkbox" name="scheduledAi" .checked=${c.scheduledAi}><span>${tr("Lad AI vælge retter ved automatisk planlægning","Let AI choose dishes for scheduled plans")}<small>${tr("Tidsplanen kan slås til under Husstand.","Enable the schedule under Household.")}</small></span></label>
+    <div class="actions"><button type="button" class="primary" ?disabled=${actions.dirty || (server && !c.serverTarget)} @click=${()=>actions.test(false)}>${actions.testing==="saved" ? tr("Tester forbindelsen…","Testing connection…") : tr("Test den gemte forbindelse","Test saved connection")}</button>
+    <button ?disabled=${!actions.dirty}>${tr("Gem AI-forbindelse","Save AI connection")}</button></div>
+    ${actions.dirty ? html`<small>${tr("Gem ændringerne for at teste dem.","Save your changes to test them.")}</small>` : nothing}</fieldset></form>
+    ${actions.feedback}
+    <details class="agent-options"><summary>${tr("Agentopsætning og nøgler","Agent setup and keys")}</summary>
+    <p>${c.workerOnline ? tr("MealPlanner har kontakt med en lokal agent.","A local agent has checked in.") : tr("Ingen lokal agent har meldt sig de seneste 20 sekunder.","No local agent has checked in during the last 20 seconds.")}</p>
+    <p>${tr("Opsæt Codex i containeren med","Set up container Codex with")} <code>mealplanner codex setup</code>.</p>
+    ${!server || c.serverTarget!=="codex" ? html`<button type="button" ?disabled=${actions.busy} @click=${()=>actions.test(true)}>${tr("Test Codex i containeren","Test Codex in the container")}</button>` : nothing}
+    <p>${tr("Opret en agentnøgle, hvis du vil forbinde Codex eller Claude på en anden computer.","Create a worker key to connect Codex or Claude on another computer.")}</p>
+    <form class="member-form" @submit=${(e:SubmitEvent)=>actions.pair(formValues(e).name)}><label>${tr("Agentens navn","Worker name")}
+      <input name="name" required maxlength="120" placeholder="Køkken-PC"></label><button ?disabled=${actions.busy}>${tr("Opret agentnøgle","Create worker key")}</button></form>
+    <a target="_blank" rel="noopener" href=${`https://github.com/shareonline/MealPlanner/blob/v${version}/agents/README.md`}>${tr("Åbn agentvejledningen","Open worker instructions")}</a></details></section>`;
 }
 
 export function householdForm(s:Household, tr:Translate, locale:string, save:(body:unknown)=>void) {

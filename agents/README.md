@@ -6,15 +6,13 @@ Opdatér først API-containeren med `mealplanner update`. Installér derefter in
 
 Kør `mealplanner` som root i containeren og vælg **9) Opsæt Codex-agent i containeren**. Du kan også køre `mealplanner codex setup` direkte. Guiden installerer Codex CLI. Åbn linket på din telefon eller computer og godkend enhedskoden med din ChatGPT-konto. Indsæt agentnøglen fra Home Assistant, eller tryk Enter for at lade guiden oprette en. Ved gentagen opsætning genbruges gyldigt login og gemt agentnøgle.
 
-Vælg **Lokal Codex eller Claude** som opskriftskilde i Home Assistant. Agenten starter sammen med containeren. Under **AI-forbindelse** kan du se, om den er tilsluttet.
-
-Vælg **Test Codex i containeren** under **AI-forbindelse** for at få agenten til at generere én prøveopskrift med ingredienser og fremgangsmåde. Opskriften vises kun i testresultatet.
+Åbn **AI-forbindelse** og vælg **Serverens opsætning**. Når Codex er installeret i containeren, viser panelet **Codex i containeren** og dens status. Tryk **Test den gemte forbindelse** for at få en prøveopskrift. Fold rettens navn ud for at se ingredienser og trin. Med **Brug forbindelsen til madplanen** vælges **Gemt AI-forbindelse** som opskriftskilde. Agenten starter sammen med containeren.
 
 ## Kør Codex eller Claude på din egen computer
 
 Hent og udpak [mealplanner-agents.zip](https://github.com/shareonline/MealPlanner/releases/latest/download/mealplanner-agents.zip) på computeren, hvor du bruger Codex eller Claude. Behold filerne i mappen `agents` sammen. Du skal bruge Python 3.11 eller nyere og en lokalt installeret, indlogget Codex CLI eller Claude Code CLI. Agenten kontakter din MealPlanner-server over hjemmenettet og modtager opgaver for én eller syv dage. Den bruger CLI’ens eksisterende login.
 
-Vælg **Opret agentnøgle** i **AI-forbindelse**. Indstil `MEALPLANNER_URL` til den viste adresse og `MEALPLANNER_TOKEN_FILE` til en lokal fil, som kun din bruger kan læse, med agentnøglen på én linje. Alternativt kan agentmiljøet stille nøglen til rådighed som `MEALPLANNER_TOKEN`. Kør fra den udpakkede mappe i PowerShell.
+Vælg **AI-forbindelse → Agentopsætning og nøgler → Opret agentnøgle**. Indstil `MEALPLANNER_URL` til den viste adresse og `MEALPLANNER_TOKEN_FILE` til en lokal fil, som kun din bruger kan læse, med agentnøglen på én linje. Alternativt kan agentmiljøet stille nøglen til rådighed som `MEALPLANNER_TOKEN`. Kør fra den udpakkede mappe i PowerShell.
 
 ```powershell
 $env:MEALPLANNER_URL = "http://192.168.1.50:5080"
@@ -22,7 +20,7 @@ $env:MEALPLANNER_TOKEN_FILE = "C:\Private\mealplanner-token.txt"
 python agents/worker.py codex
 ```
 
-Bruger du Claude, kør `python agents/worker.py claude`. Lad processen køre, mens du vil bruge den lokale agent. I MealPlanner vælger du **Lokal Codex eller Claude → Generér uge**. Agenten får syv datoer, dine vægtninger og husstandens grænser. Serveren kontrollerer opskrifterne og gemmer dem sammen med planen. Hvis en generering fejler, kan du forsøge igen. Med **Lokal agent, ellers konfigureret AI** bruges den konfigurerede API-udbyder, hvis der ikke er en aktiv lokal forbindelse, når genereringen starter.
+Bruger du Claude, kør `python agents/worker.py claude`. Lad processen køre, mens du vil bruge den lokale agent. I MealPlanner vælger du **Lokal Codex eller Claude → Generér uge**. Agenten får syv datoer, dine vægtninger og husstandens grænser. Serveren kontrollerer opskrifterne og gemmer dem sammen med planen. Hvis en generering fejler, kan du forsøge igen. Med **Lokal agent, ellers gemt AI-forbindelse** bruges den konfigurerede API-udbyder, hvis der ikke er en aktiv lokal forbindelse, når genereringen starter.
 
 ## Generér med en API-nøgle
 
@@ -35,7 +33,7 @@ mealplanner ai openai
 mealplanner ai anthropic
 ```
 
-Vælg **Konfigureret AI-model** i panelet. Ved separat API-hosting kan du sætte `OpenAI__ApiKey` og `OpenAI__TextModel` eller `Anthropic__ApiKey` og `Anthropic__TextModel` i serverens miljø og genstarte API’et. Claude har prioritet for tekst, hvis begge udbydere har en tekstmodel og nøgle. Kør `mealplanner ai off` for at slå tekstgenerering fra i containeren. **Opskriftsbibliotek** kan altid bruges uden en udbyder.
+Vælg **Gemt AI-forbindelse** i panelet. Ved separat API-hosting kan du sætte `OpenAI__ApiKey` og `OpenAI__TextModel` eller `Anthropic__ApiKey` og `Anthropic__TextModel` i serverens miljø og genstarte API’et. Med **Serverens opsætning** bruges containerens installerede Codex-agent først. På en server uden containeragent bruges Claude, hvis både Claude og OpenAI er konfigureret. Kør `mealplanner ai off` for at slå tekstgenerering fra i containeren. **Opskriftsbibliotek** kan altid bruges uden en udbyder.
 
 ## Brug MealPlanner fra en agentchat
 

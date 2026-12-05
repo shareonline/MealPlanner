@@ -230,7 +230,10 @@ async def verify_empty_installation(hass, url, token, port):
                 agent_url = url.rstrip("/") + "/api/local-agent"
                 async with worker.post(agent_url + "/claim?containerCodex=true") as response:
                     assert response.status == 204
-                preview = asyncio.create_task(call("POST", "codex-test", body={"language": "da"}))
+                assert (await call("POST", "connection-test", body={}))["target"] == "local"
+                server = await call("POST", "connection", body={"provider":"environment", "model":"", "endpoint":"", "version":saved["version"]})
+                assert server["serverTarget"] == "codex" and server["containerOnline"]
+                preview = asyncio.create_task(call("POST", "connection-test", body={"language": "da"}))
                 try:
                     async with asyncio.timeout(15):
                         while True:
@@ -245,11 +248,14 @@ async def verify_empty_installation(hass, url, token, port):
                               "ingredients":[{"name":"Bønner","quantity":300,"unit":"Gram"}], "steps":["Kog bønnerne."]}
                     async with worker.post(agent_url + "/" + job["id"] + "/complete", json={"recipes":[sample]}) as response:
                         assert response.status == 204
-                    assert (await preview)["name"] == sample["name"]
+                    verified = await preview
+                    assert verified["target"] == "codex" and verified["recipe"]["name"] == sample["name"]
                 finally:
                     if not preview.done():
                         preview.cancel()
                     await asyncio.gather(preview, return_exceptions=True)
+                await call("POST", "connection", body={"provider":"local", "endpoint":str(provider.make_url("/v1")),
+                           "model":"test-model", "apiKey":"fixture-key", "version":server["version"]})
             assert (await call("GET", "calendar"))["meals"] == calendar["meals"]
             assert not await call("GET", "search", q="Codex-testgryde")
             rows = (await call("GET", "calendar"))["meals"]

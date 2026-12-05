@@ -34,7 +34,7 @@ This displays the API URL and the key for viewing meals. Run `mealplanner key sh
 
 ### Manage the installation
 
-**Codex i containeren.** Kør `mealplanner update` og derefter `mealplanner` som root i containeren. Vælg **9) Opsæt Codex-agent i containeren**, eller kør `mealplanner codex setup` direkte. Godkend Codex-enhedskoden i browseren. Indsæt en eksisterende agentnøgle fra Home Assistant, eller tryk Enter for at oprette eller genbruge en nøgle. Vælg **Lokal Codex eller Claude** som opskriftskilde i Home Assistant.
+**Codex i containeren.** Kør `mealplanner update` og derefter `mealplanner` som root i containeren. Vælg **9) Opsæt Codex-agent i containeren**, eller kør `mealplanner codex setup` direkte. Godkend Codex-enhedskoden i browseren. Indsæt en eksisterende agentnøgle fra Home Assistant, eller tryk Enter for at oprette eller genbruge en nøgle. Åbn **AI-forbindelse → Serverens opsætning → Test den gemte forbindelse** i Home Assistant.
 
 Guiden installerer Codex fra npm og kører agenten under brugeren `mealplanner-codex`. Login gemmes i `/var/lib/mealplanner-codex`, og agentnøglen gemmes i `/etc/mealplanner-codex/agent.key`. Efter genstart forbinder tjenesten automatisk. Kør `journalctl -u mealplanner-codex -n 30 --no-pager` for at se loggen. Ved udløbet login eller tilbagekaldt nøgle kan du køre guiden igen.
 

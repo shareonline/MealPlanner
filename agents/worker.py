@@ -29,7 +29,9 @@ def generate(executable, agent, prompt, days=7):
         text = output.read_text(encoding="utf-8") if agent == "codex" else result.stdout
         text = text.strip().removeprefix("```json").removesuffix("```").strip()
         menu = json.loads(text)
-        if not isinstance(menu, dict) or not isinstance(menu.get("recipes"), list) or len(menu["recipes"]) != days:
+        if not isinstance(menu, dict):
+            raise ValueError("Expected a JSON object.")
+        if days is not None and (not isinstance(menu.get("recipes"), list) or len(menu["recipes"]) != days):
             raise ValueError(f"Expected {days} recipes.")
         return menu
 
@@ -44,7 +46,7 @@ def main():
     api = MealPlanner()
     claim_path = "local-agent/claim"
     if args.agent == "codex" and os.environ.get("MEALPLANNER_CONTAINER_CODEX") == "1":
-        claim_path += "?containerCodex=true"
+        claim_path += "?containerCodex=true&jsonResults=true"
     notify_socket = os.environ.pop("NOTIFY_SOCKET", None)
     print(f"Waiting for MealPlanner weeks using {args.agent}.", flush=True)
     while True:
@@ -58,8 +60,9 @@ def main():
             if job:
                 path = "local-agent/" + str(UUID(job["id"]))
                 try:
-                    menu = generate(executable, args.agent, job["prompt"], job.get("days", 7))
-                    api.call("POST", path + "/complete", menu)
+                    json_result = job.get("jsonResult") is True
+                    result = generate(executable, args.agent, job["prompt"], None if json_result else job.get("days", 7))
+                    api.call("POST", path + ("/json" if json_result else "/complete"), result)
                 except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as err:
                     print(f"Week generation failed ({type(err).__name__}).", file=sys.stderr)
                     api.call("POST", path + "/fail")

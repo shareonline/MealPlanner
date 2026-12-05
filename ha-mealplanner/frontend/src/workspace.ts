@@ -19,7 +19,7 @@ class MealPlannerWorkspace extends LitElement {
   static properties = {hass:{attribute:false}, entity:{attribute:false}, heading:{attribute:false},
     next:{state:true}, upcoming:{state:true}, section:{state:true}, busy:{state:true},
     message:{state:true}, error:{state:true}, items:{state:true}, weights:{state:true}, source:{state:true},
-    rights:{state:true}, day:{state:true}, provider:{state:true}};
+    rights:{state:true}, day:{state:true}, provider:{state:true}, connectionDirty:{state:true}};
   hass!: Hass;
   entity!: string;
   heading?: string;
@@ -43,7 +43,9 @@ class MealPlannerWorkspace extends LitElement {
   private permissionsFor = "";
   private day?:string;
   private connection?:Connection;
-  private testingCodex = false;
+  private connectionDirty = false;
+  private testing?: "saved"|"container";
+  private savedTestPassed = false;
   private testRecipe?: TestRecipe;
   private household?:Household;
   private membership?:Membership;
@@ -85,6 +87,17 @@ class MealPlannerWorkspace extends LitElement {
     .detail-form input:not([type=checkbox]),.detail-form textarea,.member-form input,.member-form select {width:100%;max-width:100%}
     .detail-form textarea {font:inherit;color:inherit;background:var(--paper);min-height:64px}
     .detail-form p,.detail-form button {grid-column:1/-1}
+    .ai-settings fieldset {border:0;padding:0;margin:0;width:100%;min-width:0}
+    .ai-settings .detail-form {grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+    .ai-settings .detail-form select {width:100%}
+    .server-status {display:grid;gap:3px;align-self:center}
+    .server-status span,.ai-settings small {color:var(--secondary-text-color)}
+    .ai-settings .check-row,.ai-settings label:has(input[type=checkbox]) {display:flex;align-items:center;gap:10px;grid-column:1/-1;min-height:44px}
+    .ai-settings input[type=checkbox] {width:18px;height:18px;min-height:0;padding:0;margin:0;accent-color:var(--primary-color)}
+    .ai-settings .check-row small {display:block;margin-top:3px}
+    .ai-settings .actions,.ai-settings small {grid-column:1/-1}
+    .ai-settings details {margin:12px 0;padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+    .ai-settings summary {cursor:pointer;font-weight:600;padding:6px 0}
     .member-form {border-top:1px solid var(--line);padding-block:12px}
     dialog {color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:16px;max-width:min(420px,90vw);padding:20px}
     dialog::backdrop {background:#0008} dialog form {display:grid} dialog button,dialog select {width:100%}
@@ -105,6 +118,10 @@ class MealPlannerWorkspace extends LitElement {
 
   protected willUpdate(changed: PropertyValues) {
     this.toggleAttribute("dark", !!this.hass?.themes?.darkMode);
+    if (changed.has("entity")) {
+      const last = localStorage.getItem("mealplanner-source-" + this.entity);
+      this.source = last && ["library","local","provider","auto"].includes(last) ? last : "library";
+    }
     const old = changed.get("hass") as Hass | undefined;
     if (this.start && !this.hass.user?.is_admin) {
       const key = this.entity + this.start + (this.hass.user?.id || "");
@@ -118,7 +135,7 @@ class MealPlannerWorkspace extends LitElement {
     } else this.permissionsFor = "";
     if (old && old.states[this.entity]?.attributes.start_date !== this.week?.start_date) {
       this.run++;
-      this.testingCodex = false; this.testRecipe = undefined;
+      this.testing = undefined; this.testRecipe = undefined;
       this.next = false; this.upcoming = undefined; this.section = undefined; this.message = ""; this.busy = false;
     }
   }
@@ -132,6 +149,7 @@ class MealPlannerWorkspace extends LitElement {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       this.needsKey = data.code === "manage_key";
+      if (data.code === "codex_offline" && this.connection) this.connection = {...this.connection,containerOnline:false};
       throw new Error(data.code ? label(this.t, data.code) : data.message || this.t.unreachable);
     }
     return data as T;
@@ -157,6 +175,7 @@ class MealPlannerWorkspace extends LitElement {
     this.section = section; this.items = undefined; this.weights = undefined; this.personalKey = "";
     this.household = undefined; this.connection = undefined; this.membership = undefined;
     this.testRecipe = undefined;
+    this.connectionDirty = false; this.savedTestPassed = false;
     if (section === "search" || section === "manage") {this.message = ""; return;}
     void this.perform(async id => {
       if (section === "settings") {
@@ -229,6 +248,7 @@ class MealPlannerWorkspace extends LitElement {
     void this.perform(async id=>{
       if (section==="household") {const value=await this.api<Household>(section,body); if(id===this.run)this.household=value;}
       else {const value=await this.api<Connection>(section,body); if(id===this.run){this.connection=value;this.provider=value.provider;
+        this.connectionDirty=false; this.testRecipe=undefined; this.savedTestPassed=false;
         const field=this.shadowRoot?.querySelector<HTMLInputElement>("input[name=key]"); if(field)field.value="";}}
       if(id===this.run)this.message=this.tr("Indstillingerne er gemt.","Settings saved.");
     });
@@ -270,22 +290,42 @@ class MealPlannerWorkspace extends LitElement {
         })}>${r.name}</button></li>`)}</ul>` : this.t.noResults : nothing}
     </section>`;
   }
-  private codexTest() {
-    const recipe = this.testRecipe;
-    return html`<button type="button" ?disabled=${this.busy} @click=${() => this.perform(async id => {
-      this.testRecipe = undefined;
-      this.testingCodex = true;
+  private setSource(value:string) {
+    this.source=value;
+    localStorage.setItem("mealplanner-source-" + this.entity,value);
+  }
+  private testConnection(containerOnly:boolean) {
+    void this.perform(async id => {
+      this.testRecipe = undefined; this.savedTestPassed = false;
+      this.testing = containerOnly ? "container" : "saved";
       try {
-        const result = await this.api<TestRecipe>("codex-test", {language:this.hass.language});
-        if (id === this.run) {
-          this.testRecipe = result;
-          this.message = this.tr("Containerens Codex-agent genererede en opskrift.", "The container’s Codex agent generated a recipe.");
-        }
-      } finally { if (id === this.run) this.testingCodex = false; }
-    })}>${this.testingCodex ? this.tr("Genererer testopskrift…","Generating test recipe…") : this.tr("Test Codex i containeren","Test Codex in the container")}</button>
-    ${recipe ? html`<details open><summary>${recipe.name} · ${recipe.baseServings} ${this.t.servings}</summary>
+        const body = {language:this.hass.language};
+        const result = containerOnly ? {ok:true,target:"codex",recipe:await this.api<TestRecipe>("codex-test",body)} :
+          await this.api<{ok:boolean;target?:string;recipe?:TestRecipe}>("connection-test",body);
+        if (id !== this.run) return;
+        const recipe = result.recipe;
+        if (result.ok!==true || (result.target==="codex" && (!recipe?.name || !recipe.ingredients?.length || !recipe.steps?.length)))
+          throw new Error(this.tr("Forbindelsen returnerede et ufuldstændigt testsvar.","The connection returned an incomplete test response."));
+        if (recipe && this.connection) this.connection = {...this.connection,containerOnline:true};
+        this.testRecipe = recipe;
+        this.savedTestPassed = !containerOnly;
+        this.message = recipe ? this.tr("Containerens Codex-agent genererede en opskrift.", "The container’s Codex agent generated a recipe.") :
+          this.tr("Modellen svarede. Forbindelsen virker.","The model responded. Connection verified.");
+      } finally { if (id === this.run) this.testing = undefined; }
+    });
+  }
+  private connectionFeedback() {
+    const recipe = this.testRecipe;
+    return html`${this.feedback()}
+    ${recipe ? html`<details><summary>${recipe.name} · ${recipe.baseServings} ${this.t.servings}</summary>
       <h4>${this.t.ingredients}</h4>${this.ingredientList(recipe.ingredients)}
-      <h4>${this.t.method}</h4><ol>${recipe.steps.map(step => html`<li>${step}</li>`)}</ol></details>` : nothing}`;
+      <h4>${this.t.method}</h4><ol>${recipe.steps.map(step => html`<li>${step}</li>`)}</ol></details>` : nothing}
+    ${this.savedTestPassed && this.source!=="provider" ? html`<button @click=${()=>{this.setSource("provider");this.message=this.tr("Gemt AI-forbindelse er valgt som opskriftskilde.","Saved AI connection selected as recipe source.");}}>${this.tr("Brug forbindelsen til madplanen","Use this connection for meal planning")}</button>` : nothing}`;
+  }
+  private feedback() {
+    return this.busy || this.message ? html`<p role=${this.error ? "alert" : "status"}>
+      ${this.busy ? (this.testing ? this.tr("Venter på svar fra forbindelsen…","Waiting for the connection to respond…") : this.generating ? this.t.planning : this.t.working) : this.message}
+      ${this.error && this.needsKey ? html`<a href="/config/integrations/integration/mealplanner">${this.t.integration}</a>` : nothing}</p>` : nothing;
   }
   private ingredientList(items:Ingredient[]) {
     return html`<ul>${items.map(i => html`<li><span>${i.name}</span><span>${i.quantity === null ? "" : number(i.quantity,this.hass.language,2)} ${label(this.t,i.unit)}</span></li>`)}</ul>`;
@@ -313,8 +353,8 @@ class MealPlannerWorkspace extends LitElement {
       <button aria-pressed=${this.next} ?disabled=${this.busy || !this.start} @click=${() => this.selectWeek(true)}>${t.next}</button></nav>
       ${this.start ? html`<div class="controls">
         ${plan && data ? html`<div class="generate"><label>${t.source}<select .value=${this.source} ?disabled=${this.busy}
-          @change=${(e:Event) => this.source = (e.target as HTMLSelectElement).value}>
-          <option value="library">${t.library}</option><option value="local">${t.agent}</option><option value="provider">${t.provider}</option><option value="auto">${t.auto}</option>
+          @change=${(e:Event) => this.setSource((e.target as HTMLSelectElement).value)}>
+          <option value="library" ?selected=${this.source==="library"}>${t.library}</option><option value="local" ?selected=${this.source==="local"}>${t.agent}</option><option value="provider" ?selected=${this.source==="provider"}>${t.provider}</option><option value="auto" ?selected=${this.source==="auto"}>${t.auto}</option>
         </select></label><button class="primary" ?disabled=${this.busy} @click=${this.generate}>${data.meals?.length ? this.tr("Generér ugen igen","Regenerate week") : t.generate}</button></div>` : nothing}
         <div class="tools">
         <button ?disabled=${this.busy} aria-pressed=${this.section === "ingredients"} @click=${() => this.open("ingredients")}><ha-icon aria-hidden="true" icon="mdi:basket-outline"></ha-icon>${t.ingredients}</button>
@@ -325,10 +365,12 @@ class MealPlannerWorkspace extends LitElement {
           ["members",this.tr("Brugeradgang","User access"),admin],["manage",this.tr("Opskrifter og planer","Recipes and plans"),plan]] as const).map(([s,name,show])=>
           show ? html`<button aria-pressed=${this.section===s} ?disabled=${this.busy} @click=${()=>this.open(s)}>${name}</button>` : nothing)}
       </div>
-      ${this.section==="connection" && this.connection ? aiForm(this.connection,this.provider,this.tr,v=>{this.provider=v;
-        const key=this.shadowRoot?.querySelector<HTMLInputElement>("input[name=key]"); if(key)key.value="";},b=>this.configure("connection",b),name=>
+      ${this.section==="connection" && this.connection ? aiForm(this.connection,this.provider,this.tr,{
+        busy:this.busy, dirty:this.connectionDirty, testing:this.testing, feedback:this.connectionFeedback(),
+        edit:()=>{this.connectionDirty=true;this.testRecipe=undefined;this.savedTestPassed=false;this.message="";},
+        change:v=>{this.provider=v;const key=this.shadowRoot?.querySelector<HTMLInputElement>("input[name=key]"); if(key)key.value="";},save:b=>this.configure("connection",b),pair:name=>
         void this.perform(async id=>{const pair=await this.api<{url:string;token:string}>("worker",{name});if(id===this.run){this.personalKey=pair.token;this.workerUrl=pair.url;}}),
-        ()=>void this.perform(async id=>{await this.api("connection-test",{});if(id===this.run)this.message=this.tr("Modellen svarede. Forbindelsen virker.","The model responded. Connection verified.");}),this.codexTest()) : nothing}
+        test:containerOnly=>this.testConnection(containerOnly)}) : nothing}
       ${this.section==="connection" && this.personalKey ? html`<p class="secret">${this.tr("Kopiér til agentens miljø","Copy to your worker environment")}<br>
         MEALPLANNER_URL = <code>${this.workerUrl}</code><br>MEALPLANNER_TOKEN = <code>${this.personalKey}</code></p>` : nothing}
       ${this.section==="household" && this.household ? householdForm(this.household,this.tr,this.hass.language,b=>this.configure("household",b)) : nothing}
@@ -338,9 +380,7 @@ class MealPlannerWorkspace extends LitElement {
       ${this.section === "ingredients" && this.items ? html`<section>${this.items.length ? this.ingredientList(this.items) : t.noIngredients}</section>` : nothing}
       ${this.section === "search" ? this.search() : nothing}
       ${this.section === "settings" ? this.preferences() : nothing}
-      ${this.busy || this.message ? html`<p role=${this.error ? "alert" : "status"}>
-        ${this.busy ? (this.generating ? t.planning : t.working) : this.message}
-        ${this.error && this.needsKey ? html`<a href="/config/integrations/integration/mealplanner">${t.integration}</a>` : nothing}</p>` : nothing}</div>` : nothing}
+      ${this.section==="connection" && this.connection ? nothing : this.feedback()}</div>` : nothing}
       ${!this.next || data ? staticHtml`<${calendarTag}
         @edit-day=${this.openDay} .cardConfig=${guard([this.entity,this.heading,plan], () => ({entity:this.entity,title:this.heading,calendar:true,edit_days:plan}))}
         .hass=${home}></${calendarTag}>` : nothing}

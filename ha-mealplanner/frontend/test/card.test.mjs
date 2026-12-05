@@ -254,7 +254,7 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
     await page.evaluate(() => {
       const panel = document.createElement(window.panelName);
       document.querySelector("mealplanner-week-card").replaceWith(panel);
-      const connection = {provider:"environment",version:"initial",model:"",imageModel:"",endpoint:"",hasKey:false};
+      const connection = {provider:"environment",serverTarget:"codex",containerOnline:true,version:"initial",model:"",imageModel:"",endpoint:"",hasKey:false};
       window.edits = [];
       panel.hass = {...window.home,language:"en",user:{is_admin:true},fetchWithAuth:async(path,opts)=>{
         const body = opts?.body && JSON.parse(opts.body);
@@ -264,7 +264,8 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
           window.testedCodex=true;
           return Response.json({name:"Prøvefrikadeller",baseServings:2,ingredients:[{name:"Løg",quantity:1,unit:"Piece"}],steps:["Rør farsen."]});
         }
-        if(path.includes("/connection-test"))return Response.json({ok:true});
+        if(path.includes("/connection-test"))return Response.json(connection.provider === "environment" ?
+          {ok:true,target:"codex",recipe:{name:"Codex-gryde",baseServings:2,ingredients:[{name:"Bønner",quantity:250,unit:"Gram"}],steps:["Servér gryden."]}} : {ok:true,target:connection.provider});
         if(path.includes("/connection")) {
           if(body)Object.assign(connection,{provider:body.provider,model:body.model,endpoint:body.endpoint,hasKey:!!body.apiKey});
           return Response.json(connection);
@@ -274,7 +275,14 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
       }};
     });
     await page.getByRole("button",{name:"AI-forbindelse"}).click();
+    await page.getByText("Tilsluttet · bruger dit Codex-login").waitFor();
+    await page.getByRole("button",{name:"Test den gemte forbindelse"}).click();
+    await page.getByText("Codex-gryde · 2 portioner").click();
+    await page.getByText("Servér gryden.").waitFor();
+    await page.getByRole("button",{name:"Brug forbindelsen til madplanen"}).click();
+    assert.equal(await page.getByLabel("Opskriftskilde").inputValue(),"provider");
     await page.getByLabel("Udbyder").selectOption("local");
+    assert(await page.getByRole("button",{name:"Test den gemte forbindelse"}).isDisabled());
     await page.getByLabel("Serveradresse inkl. /v1").fill("http://server:11434/v1");
     await page.getByLabel("Model",{exact:true}).fill("min-model");
     await page.getByLabel("API-nøgle",{exact:true}).fill("demo");
@@ -283,9 +291,10 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
     assert.equal(await page.getByLabel("API-nøgle",{exact:true}).inputValue(),"");
     await page.getByRole("button",{name:"Test den gemte forbindelse"}).click();
     await page.getByText("Modellen svarede. Forbindelsen virker.").waitFor();
+    await page.getByText("Agentopsætning og nøgler").click();
     const codexTest = page.getByRole("button",{name:"Test Codex i containeren"});
     await codexTest.click();
-    await page.getByText("Prøvefrikadeller · 2 portioner").waitFor();
+    await page.getByText("Prøvefrikadeller · 2 portioner").click();
     await page.getByText("Rør farsen.").waitFor();
     await codexTest.click();
     await page.getByRole("alert").filter({hasText:"Containerens Codex-agent er offline"}).waitFor();

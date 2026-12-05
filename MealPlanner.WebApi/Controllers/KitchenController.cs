@@ -26,10 +26,22 @@ public sealed class KitchenController(KitchenConfiguration configuration, Planne
     public Task<object> Configure(ConnectionInput input, CancellationToken ct) => configuration.SaveAsync(input, ct);
 
     [HttpPost("connection/test"), Authorize(Policy = "Manage")]
-    public async Task<object> Test([FromServices] AiKitchen ai, CancellationToken ct)
+    public async Task<IActionResult> Test([FromServices] AiKitchen ai, [FromServices] LocalKitchenAgent agent,
+        [FromServices] SettingsService settings, [FromQuery] string? language, CancellationToken ct)
     {
+        var target = await configuration.SavedTargetAsync(ct);
+        if (target == "codex")
+        {
+            try { return Ok(new { ok = true, target, recipe = await TestContainerCodex(agent, settings, language, ct) }); }
+            catch (PlannerException ex)
+            {
+                return Problem(statusCode: ex.Status, title: ex.Message, extensions: new Dictionary<string, object?> { ["target"] = target });
+            }
+        }
+        if (target == "none")
+            throw new PlannerException(503, "Kør mealplanner codex setup i containeren, eller gem en AI-udbyder her.");
         await ai.VerifyAsync(ct);
-        return new { ok = true };
+        return Ok(new { ok = true, target });
     }
 
     [HttpPost("connection/test-codex"), Authorize(Policy = "Manage")]

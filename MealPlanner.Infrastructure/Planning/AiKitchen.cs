@@ -9,7 +9,8 @@ namespace MealPlanner.Infrastructure.Planning;
 public sealed record AiOptions(string? Key, string? TextModel, string? ImageModel, string? ClaudeKey = null, string? ClaudeModel = null, bool Local = false);
 
 public sealed class AiKitchen(HttpClient http, AiOptions options, HttpClient? claude = null,
-    Func<CancellationToken, Task<AiKitchen?>>? configuredText = null)
+    Func<CancellationToken, Task<AiKitchen?>>? configuredText = null,
+    Func<string, CancellationToken, Task<JsonElement>>? containerText = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -17,7 +18,9 @@ public sealed class AiKitchen(HttpClient http, AiOptions options, HttpClient? cl
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
     };
 
-    public string TextProvider => !string.IsNullOrWhiteSpace(options.ClaudeKey) && !string.IsNullOrWhiteSpace(options.ClaudeModel) ? "Anthropic" : "OpenAI";
+    private string? usedProvider;
+    public string TextProvider => usedProvider ?? (containerText is not null ? "Codex" : options.Local ? "Local AI" :
+        !string.IsNullOrWhiteSpace(options.ClaudeKey) && !string.IsNullOrWhiteSpace(options.ClaudeModel) ? "Anthropic" : "OpenAI");
 
     public async Task<Guid[]> SelectAsync(List<DayChoices> days, PlannerSettings settings, CancellationToken ct)
     {
@@ -47,7 +50,18 @@ public sealed class AiKitchen(HttpClient http, AiOptions options, HttpClient? cl
     private async Task<T> ChatAsync<T>(string instruction, object data, CancellationToken ct) where T : class
     {
         if (configuredText is not null && await configuredText(ct) is { } configured)
-            return await configured.ChatAsync<T>(instruction, data, ct);
+        {
+            var value = await configured.ChatAsync<T>(instruction, data, ct);
+            usedProvider = configured.TextProvider;
+            return value;
+        }
+        usedProvider = null;
+        if (containerText is not null)
+        {
+            var reply = await containerText(instruction + "\n" + JsonSerializer.Serialize(data, Json), ct);
+            try { return reply.Deserialize<T>(Json) ?? throw InvalidResponse(); }
+            catch (JsonException) { throw InvalidResponse(); }
+        }
         if (TextProvider == "Anthropic")
         {
             if (claude is null) throw new PlannerException(503, "Configure the Claude text provider.");

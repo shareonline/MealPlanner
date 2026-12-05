@@ -48,7 +48,7 @@ export function number(value: number, locale: string, digits = 1) {
 const en = {
   title:"Meal plan", tonight:"Today's dinner", week:"This week's meals", average:"Average per meal",
   unplanned:"No meal planned", current:"This week", next:"Next week", generate:"Generate week", settings:"Preferences",
-  source:"Recipe source", library:"Recipe library", provider:"Configured AI model", agent:"Local Codex or Claude", auto:"Local agent, then configured AI",
+  source:"Recipe source", library:"Recipe library", provider:"Saved AI connection", agent:"Local Codex or Claude", auto:"Local agent, then saved AI connection",
   save:"Save percentages", saved:"Percentages saved.", total:"Total", working:"Working…", generated:"Week published.",
   search:"Find recipes", recipeName:"Recipe name", noResults:"No matching recipes.", missing_recipe:"This recipe is unavailable.",
   noIngredients:"Ingredients will appear once meals are planned.", groups:["Chicken","Pork","Beef","Fish","Other"],
@@ -76,7 +76,7 @@ const en = {
 const da: typeof en = {
   title:"Madplan", tonight:"Dagens aftensmad", week:"Ugens måltider", average:"Gennemsnit pr. måltid",
   unplanned:"Intet måltid planlagt", current:"Denne uge", next:"Næste uge", generate:"Generér uge", settings:"Indstillinger",
-  source:"Opskriftskilde", library:"Opskriftsbibliotek", provider:"Konfigureret AI-model", agent:"Lokal Codex eller Claude", auto:"Lokal agent, ellers konfigureret AI",
+  source:"Opskriftskilde", library:"Opskriftsbibliotek", provider:"Gemt AI-forbindelse", agent:"Lokal Codex eller Claude", auto:"Lokal agent, ellers gemt AI-forbindelse",
   save:"Gem procenter", saved:"Procenterne er gemt.", total:"I alt", working:"Arbejder…", generated:"Ugeplanen er udgivet.",
   search:"Søg opskrifter", recipeName:"Opskriftens navn", noResults:"Ingen opskrifter matcher.", missing_recipe:"Opskriften er utilgængelig.",
   noIngredients:"Ingredienserne vises, når der er planlagt måltider.", groups:["Kylling","Svin","Okse","Fisk","Andet"],

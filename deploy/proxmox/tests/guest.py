@@ -143,8 +143,15 @@ def exercise_codex():
                 assert exc.code == 502
             recipe = m.local_api("POST", "kitchen/connection/test-codex", admin)
             assert recipe["name"] == "Bønnegryde fra containertesten" and recipe["steps"] and recipe["ingredients"]
+            state = m.local_api("GET", "kitchen/connection", admin)
+            assert state["provider"] == "environment" and state["serverTarget"] == "codex" and state["containerOnline"]
+            assert m.local_api("POST", "kitchen/connection/test", admin) == {"ok": True, "target":"codex", "recipe":recipe}
+            assert m.local_api("POST", "recipes/suggest", admin, {"description":"Bønner til aftensmad"}) == recipe
             assert m.local_api("GET", "recipes", admin)["totalCount"] == before
             assert m.local_api("GET", calendar, admin) == meals
+            m.local_api("POST", "weeks/2035-05-05/generate?source=library", admin)
+            draft = m.local_api("POST", "mealplans/generate", admin, {"startDate":"2035-05-12","days":2,"useAi":True})
+            assert len(draft["meals"]) == 2
         finally:
             installed_cli.replace(cli)
 
