@@ -302,6 +302,7 @@ def arguments(argv):
     for name in ("install", "database"):
         commands.add_parser(name).add_argument("mode", choices=["local", "external"])
     commands.add_parser("pair")
+    commands.add_parser("ai").add_argument("provider", choices=["openai", "anthropic", "off"])
     key = commands.add_parser("key")
     key.add_argument("action", choices=["show", "rotate"])
     key.add_argument("role", choices=["admin", "read"])
@@ -341,6 +342,22 @@ def main(argv):
                 new["Authentication"][key] = secrets.token_hex(32)
                 reconfigure(new)
             print(new["Authentication"][key])
+        elif args.command == "ai":
+            new = config()
+            provider = {"openai": "OpenAI", "anthropic": "Anthropic"}.get(args.provider)
+            if provider:
+                model = input("Text model ID: ").strip()
+                key = getpass.getpass("Provider API key: ").strip()
+                if not model or not key:
+                    raise ValueError("Both model ID and key are required.")
+            for name in ("OpenAI", "Anthropic"):
+                new.setdefault(name, {}).pop("TextModel", None)
+                if name == "Anthropic" or not new[name].get("ImageModel"):
+                    new[name].pop("ApiKey", None)
+            if provider:
+                new[provider].update({"TextModel": model, "ApiKey": key})
+            reconfigure(new)
+            print("Text generation settings saved.")
         elif args.command == "pair":
             pairing()
         elif args.setting == "status":

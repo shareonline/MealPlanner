@@ -19,13 +19,27 @@ public sealed class ShoppingService(PlannerDbContext db, PlanService plans)
 
     internal static async Task<List<ShoppingItem>> BuildAsync(PlannerDbContext db, Guid id, CancellationToken ct)
     {
-        var lines = await db.PlannedMeals.Where(m => m.MealPlanId == id)
+        var checks = (await db.ShoppingChecks.Where(s => s.MealPlanId == id).AsNoTracking().ToListAsync(ct))
+            .Select(s => (s.IngredientKey, s.Unit)).ToHashSet();
+        return await AggregateAsync(db.PlannedMeals.Where(m => m.MealPlanId == id), checks, ct);
+    }
+
+    public Task<List<ShoppingItem>> WeekAsync(DateOnly start, CancellationToken ct)
+    {
+        var end = start.AddDays(6);
+        var meals = db.MealPlans.Where(p => p.Status == PlanStatus.Published).SelectMany(p => p.Meals)
+            .Where(m => m.Date >= start && m.Date <= end);
+        return AggregateAsync(meals, [], ct);
+    }
+
+    private static async Task<List<ShoppingItem>> AggregateAsync(IQueryable<PlannedMeal> meals,
+        HashSet<(string, Unit)> checks, CancellationToken ct)
+    {
+        var lines = await meals
             .SelectMany(m => m.Revision.Ingredients.Select(i => new
             {
                 i.IngredientKey, i.Ingredient.Name, i.Unit, Quantity = i.Quantity * m.Servings / m.Revision.BaseServings
             })).ToListAsync(ct);
-        var checks = (await db.ShoppingChecks.Where(s => s.MealPlanId == id).AsNoTracking().ToListAsync(ct))
-            .Select(s => (s.IngredientKey, s.Unit)).ToHashSet();
         return lines.GroupBy(i => (i.IngredientKey, i.Name, Unit: BaseUnit(i.Unit)))
             .Select(g => new ShoppingItem(g.Key.IngredientKey, g.Key.Name, g.Key.Unit,
                 g.Key.Unit == Unit.ToTaste ? null : decimal.Round(g.Sum(i => i.Quantity!.Value * Factor(i.Unit)), 4),

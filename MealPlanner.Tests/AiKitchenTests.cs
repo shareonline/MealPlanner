@@ -37,6 +37,19 @@ public sealed class AiKitchenTests
     }
 
     [Fact]
+    public async Task ClaudeWeekUsesMessagesEndpointAndReadsTextBlocks()
+    {
+        using var openAi = new HttpClient(new Reply(_ => throw new InvalidOperationException("Unexpected provider")));
+        using var claude = new HttpClient(new Reply(request =>
+        {
+            Assert.Equal("/v1/messages", request.RequestUri!.AbsolutePath);
+            return new { content = new[] { new { type = "text", text = "{\"recipes\":[]}" } } };
+        })) { BaseAddress = new Uri("https://example.invalid/v1/") };
+        var ai = new AiKitchen(openAi, new(null, null, null, "test", "claude-model"), claude);
+        Assert.Empty((await ai.SuggestWeekAsync("Seven dinners", TestContext.Current.CancellationToken)).Recipes);
+    }
+
+    [Fact]
     public async Task ParsesRecipeSuggestionAndBase64ImageResponses()
     {
         using var http = new HttpClient(new Reply(request =>

@@ -17,7 +17,7 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261205094420_BatchCookingAndBudget";
+    public override string LastMigrationId => "20261205154750_HouseholdProteinMix";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -170,6 +170,12 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text[]");
 
+                b.Property<int[]>("ProteinWeights")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer[]")
+                    .HasDefaultValue(new[] { 30, 20, 20, 15, 15 });
+
                 b.Property<int>("RyeBreadDays")
                     .HasColumnType("integer");
 
@@ -217,6 +223,7 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
                         MinProtein = 35,
                         Preferences = "",
                         PreferredIngredients = new string[0],
+                        ProteinWeights = new[] { 30, 20, 20, 15, 15 },
                         RyeBreadDays = 1,
                         ScheduleEnabled = false,
                         Servings = 2,

@@ -18,6 +18,7 @@ if (string.IsNullOrWhiteSpace(admin) || admin.Length < 32 || (reader is not null
 
 builder.Services.AddDbContext<PlannerDbContext>(o => o.UseNpgsql(connection));
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<LocalKitchenAgent>();
 builder.Services.AddScoped<RecipeService>();
 builder.Services.AddScoped<ExampleWeekImporter>();
 builder.Services.AddScoped<RecipeImageService>();
@@ -25,13 +26,26 @@ builder.Services.AddScoped<PlanService>();
 builder.Services.AddScoped<SettingsService>();
 builder.Services.AddScoped<GenerationService>();
 builder.Services.AddScoped<ShoppingService>();
-var ai = new AiOptions(config["OpenAI:ApiKey"], config["OpenAI:TextModel"], config["OpenAI:ImageModel"]);
+var ai = new AiOptions(config["OpenAI:ApiKey"], config["OpenAI:TextModel"], config["OpenAI:ImageModel"],
+    config["Anthropic:ApiKey"], config["Anthropic:TextModel"]);
+builder.Services.AddHttpClient("Anthropic", client =>
+{
+    client.BaseAddress = new Uri("https://api.anthropic.com/v1/");
+    client.Timeout = TimeSpan.FromMinutes(3);
+    client.DefaultRequestHeaders.Add("anthropic-version", "2023-06-01");
+    if (!string.IsNullOrWhiteSpace(ai.ClaudeKey)) client.DefaultRequestHeaders.Add("x-api-key", ai.ClaudeKey);
+});
 builder.Services.AddSingleton(ai);
-builder.Services.AddHttpClient<AiKitchen>(client =>
+builder.Services.AddHttpClient("OpenAI", client =>
 {
     client.BaseAddress = new Uri("https://api.openai.com/v1/");
     client.Timeout = TimeSpan.FromMinutes(3);
     if (!string.IsNullOrWhiteSpace(ai.Key)) client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ai.Key);
+});
+builder.Services.AddScoped(sp =>
+{
+    var clients = sp.GetRequiredService<IHttpClientFactory>();
+    return new AiKitchen(clients.CreateClient("OpenAI"), ai, clients.CreateClient("Anthropic"));
 });
 builder.Services.AddHostedService<WeeklyPlanner>();
 builder.Services.AddAuthentication("Bearer").AddScheme<TokenOptions, HouseholdAuthentication>("Bearer", o =>

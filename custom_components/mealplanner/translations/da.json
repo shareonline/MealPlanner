@@ -4,24 +4,24 @@
     "step": {
       "user": {
         "title": "Forbind MealPlanner",
-        "description": "Indtast API-adressen og læsenøglen. Kør `mealplanner pair` i din MealPlanner-container for at vise begge.",
+        "description": "Brug administratornøglen fra `mealplanner key show admin` i containeren for at generere uger og gemme præferencer. Til læseadgang kan du bruge nøglen fra `mealplanner pair`.",
         "data": {
           "url": "Serveradresse",
-          "api_token": "Læsetoken"
+          "api_token": "MealPlanner API-nøgle"
         }
       },
       "reauth_confirm": {
-        "title": "Opdater læsetoken",
+        "title": "Opdatér API-nøgle",
         "data": {
-          "api_token": "Nyt læsetoken"
+          "api_token": "Ny API-nøgle"
         }
       },
       "reconfigure": {
         "title": "Forbind MealPlanner",
-        "description": "Indtast API-adressen og læsenøglen. Kør `mealplanner pair` i din MealPlanner-container for at vise begge.",
+        "description": "Brug administratornøglen fra `mealplanner key show admin` i containeren for at generere uger og gemme præferencer. Til læseadgang kan du bruge nøglen fra `mealplanner pair`.",
         "data": {
           "url": "Serveradresse",
-          "api_token": "Læsetoken"
+          "api_token": "MealPlanner API-nøgle"
         }
       }
     },

@@ -8,14 +8,20 @@ For Proxmox, use the [MealPlanner LXC installer](../deploy/proxmox/README.md) to
 
 **From this checkout** — Copy the [integration directory](../custom_components/mealplanner) into your Home Assistant configuration directory under `custom_components/mealplanner`. Restart Home Assistant and follow the setup steps below. The compiled dashboard module and brand icon are included.
 
-**Through HACS** — Open the [HACS installer for MealPlanner](https://my.home-assistant.io/redirect/hacs_repository/?owner=shareonline&repository=MealPlanner&category=integration), download **MealPlanner**, then restart Home Assistant. To add it manually, open HACS → ⋮ → **Custom repositories**, enter `https://github.com/shareonline/MealPlanner`, and select **Integration**. The download includes the Lovelace card. The MealPlanner API and PostgreSQL run separately.
+**Through Marketplace or HACS** — [Open MealPlanner in your Home Assistant](https://my.home-assistant.io/redirect/hacs_repository/?owner=shareonline&repository=MealPlanner&category=integration), install it, then restart Home Assistant. On Home Assistant 2026.11 and later, you can also open **Settings → Marketplace → Add from link** and enter `shareonline/MealPlanner`. The download includes the Lovelace card. The MealPlanner API and PostgreSQL run separately.
 
 1. Under **Settings → Devices & services → Add integration**, select **MealPlanner**.
-2. Enter the MealPlanner server's base URL, such as `https://meals.example.org`, and its read token (`Authentication__ReadToken` on the API). Include any deployment path prefix. The integration appends `/api`.
+2. Enter the MealPlanner server's base URL, such as `https://meals.example.org`, and the admin key for planning or the read key for viewing. Include any deployment path prefix. The integration appends `/api`.
 3. Open **MealPlanner** in the sidebar. Setup registers the page automatically, including when an existing installation starts after an update. The page shows one weekly plan for each MealPlanner week sensor your account can access.
 4. To change the polling interval or the first day of the week, use the integration's **Configure** action. **Reconfigure** updates the server address and credentials while keeping entity identities.
 
 The server must be reachable from Home Assistant. HTTPS deployments use normal certificate verification. The frontend fetches protected photos and recipes through authenticated Home Assistant routes. The MealPlanner token stays in the server-side config entry.
+
+## Plan a week
+
+The sidebar lists seven dates even when the week has no meals. Use **This week** or **Next week** and **Ingredients** to inspect the menu and shopping quantities. Select a dish for its recipe. Administrators can use **Find recipes** to search the whole household library.
+
+To generate and publish seven dinners or change protein percentages, pair the API's admin key using **Reconfigure**. In the container, `mealplanner key show admin` displays it. The key stays in the server-side Home Assistant entry. The API and integration must both be version 1.3.0 or later for these actions. Existing published periods are protected. The library uses the available recipes, time and nutrition limits when approximating the requested percentages. AI sources generate and save new recipes. [Connect a local agent or API provider](../agents/README.md)
 
 ## Dashboard
 

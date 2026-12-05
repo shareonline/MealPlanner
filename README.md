@@ -23,11 +23,15 @@ pct exec 120 -- /usr/local/sbin/mealplanner pair
 
 Copy the **API URL** and **Home Assistant read key** from the output. The URL will look like `http://192.168.1.50:5080`.
 
-1. [Open MealPlanner in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=shareonline&repository=MealPlanner&category=integration), select **Download**, and restart Home Assistant.
-2. Go to **Settings → Devices & services → Add integration → MealPlanner**. Enter the API URL and read key from the pairing command.
+1. [Open MealPlanner in the Home Assistant Marketplace](https://my.home-assistant.io/redirect/hacs_repository/?owner=shareonline&repository=MealPlanner&category=integration), install the integration, and restart Home Assistant. This link also opens HACS on older versions.
+2. Go to **Settings → Devices & services → Add integration → MealPlanner**. Enter the API URL. For planning, use the key printed by `mealplanner key show admin` inside the container. The pairing read key also works for viewing meals and ingredients.
 3. Open **MealPlanner** in the Home Assistant sidebar. Setup adds the menu entry and selects your weekly plan automatically.
 
-Once you publish a meal plan, the sidebar page shows the week's meals and highlights today's dinner. You can also add the bundled MealPlanner card to any dashboard. [Dashboard options and manual installation](ha-mealplanner/README.md)
+The sidebar shows all seven dates. As a Home Assistant administrator, select **This week** or **Next week**, choose a recipe source, and press **Generate week**. The first library plan can start from an empty database. **Ingredients** combines quantities across the displayed week. **Find recipes** searches the household library. **Preferences** sets the target percentages for chicken, pork, beef, fish and other dinners.
+
+For an existing installation, run `mealplanner update` in the API container, update the integration under **Settings → Updates**, and restart Home Assistant. If you originally paired a read key, use **Reconfigure** on the MealPlanner integration to enter its admin key once. [Dashboard options and manual installation](ha-mealplanner/README.md)
+
+For new AI recipes choose a locally signed-in Codex or Claude worker, a server-side provider key, or local generation with a provider fallback. A local MCP connection also lets an agent search recipes and publish a week from your chat. [Connect your agent](agents/README.md)
 
 ## Run locally
 

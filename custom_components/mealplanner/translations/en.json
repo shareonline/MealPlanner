@@ -4,24 +4,24 @@
     "step": {
       "user": {
         "title": "Connect MealPlanner",
-        "description": "Enter the API address and read key. On a MealPlanner LXC, run `mealplanner pair` in the container to show both.",
+        "description": "Use the admin key from `mealplanner key show admin` in the container to generate weeks and save preferences. For read-only access, use the key from `mealplanner pair`.",
         "data": {
           "url": "Server URL",
-          "api_token": "Read token"
+          "api_token": "MealPlanner API key"
         }
       },
       "reauth_confirm": {
-        "title": "Update read token",
+        "title": "Update API key",
         "data": {
-          "api_token": "New read token"
+          "api_token": "New API key"
         }
       },
       "reconfigure": {
         "title": "Connect MealPlanner",
-        "description": "Enter the API address and read key. On a MealPlanner LXC, run `mealplanner pair` in the container to show both.",
+        "description": "Use the admin key from `mealplanner key show admin` in the container to generate weeks and save preferences. For read-only access, use the key from `mealplanner pair`.",
         "data": {
           "url": "Server URL",
-          "api_token": "Read token"
+          "api_token": "MealPlanner API key"
         }
       }
     },

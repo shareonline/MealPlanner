@@ -13,7 +13,7 @@ from homeassistant.loader import async_get_integration
 from .api import PlannerClient
 from .const import CARD_URL, DOMAIN
 from .coordinator import MealCoordinator
-from .views import RecipeView
+from .views import RecipeView, WeekView
 
 PLATFORMS = [Platform.SENSOR, Platform.CALENDAR, Platform.IMAGE]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -59,6 +59,7 @@ async def async_setup(hass, config):
     frontend.add_extra_js_url(hass, module_url)
     hass.data[DOMAIN] = SidebarPanel(module_url)
     hass.http.register_view(RecipeView())
+    hass.http.register_view(WeekView())
     return True
 
 

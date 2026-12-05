@@ -25,6 +25,38 @@ jobs:
       - name: Boot Home Assistant and exercise the integration
         run: docker run --rm -v "$PWD:/src:ro" -w /src --entrypoint python ghcr.io/home-assistant/home-assistant:${{ matrix.core }} ha-mealplanner/tests/smoke_core.py
 
+  week:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: local-week-test
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "11.0.x"
+      - name: Plan two weeks from Home Assistant against a fresh API
+        env:
+          ConnectionStrings__MealPlanner: Host=localhost;Database=postgres;Username=postgres;Password=local-week-test
+          ASPNETCORE_URLS: http://127.0.0.1:5080
+        run: |
+          dotnet build MealPlanner.WebApi -c Release
+          export Authentication__AdminToken="$(openssl rand -hex 32)"
+          token_file="$(mktemp)"
+          printf '%s' "$Authentication__AdminToken" > "$token_file"
+          dotnet MealPlanner.WebApi/bin/Release/net11.0/MealPlanner.WebApi.dll > "$RUNNER_TEMP/mealplanner-api.log" 2>&1 &
+          api_pid=$!
+          trap 'kill "$api_pid" || true; rm -f "$token_file"' EXIT
+          curl --retry 30 --retry-connrefused --retry-delay 1 --fail -sS -H "Authorization: Bearer $Authentication__AdminToken" http://127.0.0.1:5080/api/settings > /dev/null
+          docker run --rm --network host -v "$PWD:/src:ro" -v "$token_file:/run/mealplanner-token:ro" -w /src \
+            -e MEALPLANNER_TEST_URL=http://127.0.0.1:5080 -e MEALPLANNER_TEST_TOKEN_FILE=/run/mealplanner-token \
+            -e MEALPLANNER_TEST_EMPTY_INSTALL=1 --entrypoint python ghcr.io/home-assistant/home-assistant:2026.12.0 ha-mealplanner/tests/smoke_core.py
+
   dashboard:
     runs-on: ubuntu-latest
     defaults:

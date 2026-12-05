@@ -64,6 +64,7 @@ internal sealed class SettingsConfiguration : IEntityTypeConfiguration<PlannerSe
         b.Property(x => x.TimeZoneId).HasMaxLength(120);
         b.Property(x => x.WeekStartsOn).HasConversion<string>().HasMaxLength(16);
         b.Property(x => x.Preferences).HasMaxLength(2000);
+        b.Property(x => x.ProteinWeights).HasDefaultValue(new[] { 30, 20, 20, 15, 15 });
         b.ToTable(t => t.HasCheckConstraint("ck_household_settings", """ "Id" = 1 AND "Days" BETWEEN 1 AND 31 AND "Servings" > 0 AND "MinCalories" <= "MaxCalories" AND "MinProtein" <= "MaxProtein" """));
         b.HasData(new PlannerSettings { Version = Guid.Parse("38b33db3-55a4-4c3f-ad9c-074b520c1067") });
     }

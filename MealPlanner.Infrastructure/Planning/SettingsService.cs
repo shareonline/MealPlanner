@@ -14,6 +14,18 @@ public sealed class SettingsService(PlannerDbContext db, TimeProvider clock)
 
     public async Task<DateOnly> TodayAsync(CancellationToken ct) => Today(await ReadAsync(ct));
 
+    public async Task<PlannerSettings> SetProteinWeightsAsync(Guid version, int[] weights, CancellationToken ct)
+    {
+        if (weights.Length != ProteinMix.Groups.Length || weights.Any(w => w is < 0 or > 100) || weights.Sum() != 100)
+            throw PlannerException.Invalid("Protein percentages must total 100.");
+        var settings = await db.Settings.SingleAsync(ct);
+        if (settings.Version != version) throw PlannerException.Conflict("Preferences changed. Reopen settings and try again.");
+        settings.ProteinWeights = weights;
+        settings.Version = Guid.NewGuid();
+        await db.SaveChangesAsync(ct);
+        return settings;
+    }
+
     public async Task<PlannerSettings> UpdateAsync(Guid version, SettingsInput input, CancellationToken ct)
     {
         var settings = await db.Settings.SingleAsync(ct);

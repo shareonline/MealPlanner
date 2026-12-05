@@ -1,0 +1,65 @@
+"""Service weekly generation requests with a locally signed-in Codex or Claude CLI."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from uuid import UUID
+
+from mealplanner_client import MealPlanner
+
+
+def generate(executable, agent, prompt):
+    with tempfile.TemporaryDirectory(prefix="mealplanner-") as directory:
+        output = Path(directory) / "week.json"
+        if agent == "codex":
+            args = ["exec", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check",
+                    "--sandbox", "read-only", "-c", "features.shell_tool=false", "-o", str(output), "-"]
+        else:
+            args = ["-p", "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
+                    "--no-session-persistence", "--output-format", "text"]
+        env = {k: v for k, v in os.environ.items() if not k.startswith("MEALPLANNER_")}
+        result = subprocess.run([executable, *args], input=prompt, text=True, encoding="utf-8",
+                                cwd=directory, env=env, capture_output=True, timeout=155, check=True)
+        text = output.read_text(encoding="utf-8") if agent == "codex" else result.stdout
+        text = text.strip().removeprefix("```json").removesuffix("```").strip()
+        menu = json.loads(text)
+        if not isinstance(menu, dict) or not isinstance(menu.get("recipes"), list) or len(menu["recipes"]) != 7:
+            raise ValueError("Expected seven recipes.")
+        return menu
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("agent", choices=["codex", "claude"])
+    args = parser.parse_args()
+    executable = shutil.which(args.agent)
+    if not executable:
+        parser.error(f"Install {args.agent} and sign in first.")
+    api = MealPlanner()
+    print(f"Waiting for MealPlanner weeks using {args.agent}.", flush=True)
+    while True:
+        try:
+            job = api.call("POST", "local-agent/claim")
+            if job:
+                path = "local-agent/" + str(UUID(job["id"]))
+                try:
+                    menu = generate(executable, args.agent, job["prompt"])
+                    api.call("POST", path + "/complete", menu)
+                except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as err:
+                    print(f"Week generation failed ({type(err).__name__}).", file=sys.stderr)
+                    api.call("POST", path + "/fail")
+        except (OSError, RuntimeError) as err:
+            print(str(err), file=sys.stderr)
+        time.sleep(4)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

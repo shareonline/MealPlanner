@@ -1,6 +1,6 @@
 import {LitElement, html, nothing} from "lit";
 import {repeat} from "lit/directives/repeat.js";
-import {apiPath, label, number, prettyDate, weekEntities, words} from "./model";
+import {addDays, apiPath, label, number, prettyDate, weekEntities, words} from "./model";
 import type {CardConfig, Hass, Meal, RecipeDetail, Week} from "./model";
 import {styles} from "./styles";
 import "./photo";
@@ -79,6 +79,18 @@ export class MealPlannerCard extends LitElement {
     return this.config!.show_recipe_dialog === false ? html`<div class=${cls}>${content}</div>` :
       html`<button class=${cls} @click=${() => this.openMeal(m)}>${content}<span class="arrow" aria-hidden="true">›</span></button>`;
   }
+  private calendar(data: Week) {
+    return html`<table class="week-table" aria-label=${this.t.week}><tbody>
+      ${Array.from({length: 7}, (_, i) => {
+        const date = addDays(data.start_date, i);
+        const meals = data.meals.filter(m => m.date === date);
+        return html`<tr aria-current=${date === data.today ? "date" : nothing}>
+          <th scope="row"><span class="weekday">${prettyDate(date, this.locale, {weekday:"long"})}</span>
+            <small>${prettyDate(date, this.locale, {day:"numeric",month:"short"})}</small></th>
+          <td>${meals.length ? meals.map(m => html`<button @click=${() => this.openMeal(m)}>${m.name}
+            <small>${label(this.t, m.type)}</small></button>`) : html`<span class="muted">${this.t.unplanned}</span>`}</td></tr>`;
+      })}</tbody></table>`;
+  }
   private week(data: Week) {
     const cfg = this.config!, t = this.t;
     const hero = cfg.highlight_today === false ? undefined : data.meals.find(m => m.date === data.today && m.type === "Dinner");
@@ -87,11 +99,11 @@ export class MealPlannerCard extends LitElement {
     return html`<header><h1>${cfg.title || t.title}</h1><span class="range">${prettyDate(data.start_date,this.locale,{day:"numeric",month:"short"})}
       – ${prettyDate(data.end_date,this.locale,{day:"numeric",month:"short",year:"numeric"})}</span></header>
       <div class="body">
-        ${hero ? this.hero(hero) : cfg.highlight_today !== false && data.meals.length ? html`<p class="empty">${t.none}</p>` : nothing}
-        ${others.length ? html`<h2 class="section-title">${t.week}</h2>
+        ${hero ? this.hero(hero) : cfg.highlight_today !== false && data.today >= data.start_date && data.today <= data.end_date && data.meals.length ? html`<p class="empty">${t.none}</p>` : nothing}
+        ${cfg.calendar ? this.calendar(data) : others.length ? html`<h2 class="section-title">${t.week}</h2>
           <div class="rows ${cfg.layout === "grid" ? "grid" : ""}" style=${"--mp-cols:" + (cfg.columns ?? 2)}>
           ${repeat(others,m => m.date + m.type,m => this.row(m))}</div>` : nothing}
-        ${!data.meals.length ? html`<p class="empty">${t.empty}</p>` : nothing}
+        ${!cfg.calendar && !data.meals.length ? html`<p class="empty">${t.empty}</p>` : nothing}
         ${data.meals.length && (cfg.show_calories !== false || cfg.show_protein !== false) ? html`<footer class="summary">
           <span>${t.average}</span>${cfg.show_calories !== false ? html`<strong>${avg("calories")} kcal</strong>` : nothing}
           ${cfg.show_protein !== false ? html`<strong>${avg("proteinGrams")} g ${t.protein}</strong>` : nothing}</footer>` : nothing}

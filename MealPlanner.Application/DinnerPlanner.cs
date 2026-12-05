@@ -33,13 +33,16 @@ public static class DinnerPlanner
         var recent = new Dictionary<Guid, DateOnly>(history);
         var selectedIngredients = new HashSet<string>();
         var preferred = settings.PreferredIngredients.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var counts = new int[ProteinMix.Groups.Length];
+        var groups = catalog.ToDictionary(r => r.Id, r => ProteinMix.Classify(r.Tags, ingredients[r.Id]));
         int ryeDays = 0;
         foreach (var slot in slots)
         {
             if ((slot.Date.DayNumber - start.DayNumber) % 7 < interval) ryeDays = 0;
             var options = slot.Options.Where(r => allowance == null ||
                     r.EstimatedCostDkkPerServing * slot.Portions <= slot.Cheapest + allowance)
-                .OrderBy(r => recent.GetValueOrDefault(r.Id) >= start)
+                .OrderByDescending(r => ProteinMix.Priority(groups[r.Id], settings.ProteinWeights, counts, choices.Count))
+                .ThenBy(r => recent.GetValueOrDefault(r.Id) >= start)
                 .ThenByDescending(r => IsRyeBread(r) == (ryeDays < settings.RyeBreadDays))
                 .ThenByDescending(r => request.PreferSeasonal && r.SeasonMonths.Contains(slot.Date.Month))
                 .ThenByDescending(r => ingredients[r.Id].Count(preferred.Contains))
@@ -47,6 +50,7 @@ public static class DinnerPlanner
                 .ThenBy(r => recent.GetValueOrDefault(r.Id)).ThenByDescending(r => r.Favorite)
                 .ThenByDescending(r => r.Rating).ThenBy(r => r.Id).Take(30).ToArray();
             var first = options[0];
+            counts[groups[first.Id]]++;
             recent[first.Id] = slot.Date;
             selectedIngredients.UnionWith(ingredients[first.Id]);
             if (IsRyeBread(first)) ryeDays += slot.Portions / servings;

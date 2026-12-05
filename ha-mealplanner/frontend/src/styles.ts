@@ -14,6 +14,14 @@ export const styles = css`
   h1 {font-size:clamp(28px,6cqi,43px);line-height:1.04}
   .range,.meta,.muted,.empty {color:var(--mp-muted)} .range {font-size:.85rem}
   .body {padding:0 var(--mp-space) var(--mp-space)}
+  .week-table {width:100%;border-collapse:collapse;color:var(--mp-ink);font:inherit;font-size:.94rem;margin-top:6px}
+  .week-table .weekday {display:block;text-transform:capitalize}
+  .week-table th small {font-weight:400;margin-top:2px}
+  .week-table th,.week-table td {text-align:start;border-top:1px solid var(--mp-line);padding:11px 6px}
+  .week-table th {width:32%;font-weight:550}
+  .week-table tr[aria-current=date] th {color:var(--mp-accent);border-inline-start:3px solid var(--mp-accent);padding-inline-start:9px}
+  .week-table button {display:block;text-align:start;border:0;background:transparent;padding:5px 0;color:var(--mp-ink)}
+  .week-table small {display:block;color:var(--mp-muted)}
   button {font:inherit;color:inherit;cursor:pointer} button:focus-visible {outline:3px solid var(--mp-accent);outline-offset:3px}
   .hero {border:1px solid var(--mp-line);border-radius:14px;overflow:hidden;display:grid;background:var(--mp-wash)}
   .hero mealplanner-photo {width:100%;aspect-ratio:2.25}

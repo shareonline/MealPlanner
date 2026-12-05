@@ -17,6 +17,7 @@ export interface RecipeDetail {
 }
 export interface Hass {
   language: string;
+  user?: {is_admin: boolean};
   themes?: { darkMode: boolean };
   states: Record<string, { state: string; attributes: Partial<Week> & {friendly_name?: string} }>;
   fetchWithAuth(path: string, init?: RequestInit): Promise<Response>;
@@ -24,13 +25,18 @@ export interface Hass {
 export interface CardConfig {
   type: string; entity: string; title?: string; layout?: "table" | "grid"; columns?: number;
   show_images?: boolean; show_calories?: boolean; show_protein?: boolean; show_cooking_time?: boolean;
-  show_recipe_dialog?: boolean; highlight_today?: boolean;
+  show_recipe_dialog?: boolean; highlight_today?: boolean; calendar?: boolean;
 }
 export function weekEntities(hass: Hass) {
   return Object.keys(hass.states).filter(id => id.startsWith("sensor.") && hass.states[id].attributes.mealplanner_week === true);
 }
 export function apiPath(entity: string, meal: Meal, kind: string) {
   return "/api/mealplanner/" + [entity, meal.id, String(meal.revision), kind].map(encodeURIComponent).join("/");
+}
+export function addDays(value: string, days: number) {
+  const date = new Date(value + "T12:00:00Z");
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 }
 export function prettyDate(value: string, locale: string, options: Intl.DateTimeFormatOptions) {
   return new Intl.DateTimeFormat(locale, {...options, timeZone: "UTC"}).format(new Date(value + "T12:00:00Z"));
@@ -40,6 +46,16 @@ export function number(value: number, locale: string, digits = 1) {
 }
 const en = {
   title:"Meal plan", tonight:"Today's dinner", week:"This week's meals", average:"Average per meal",
+  unplanned:"No meal planned", current:"This week", next:"Next week", generate:"Generate week", settings:"Preferences",
+  source:"Recipe source", library:"Recipe library", provider:"New recipes with API key", agent:"Local Codex or Claude", auto:"Local agent, then API key",
+  save:"Save percentages", saved:"Percentages saved.", total:"Total", working:"Working…", generated:"Week published.",
+  search:"Find recipes", recipeName:"Recipe name", noResults:"No matching recipes.", missing_recipe:"This recipe is unavailable.",
+  noIngredients:"Ingredients will appear once meals are planned.", groups:["Chicken","Pork","Beef","Fish","Other"],
+  weightHint:"Target share of dinners. Percentages must add up to 100.",
+  planning:"Preparing seven dinners…", more:"left to assign", over:"over the target", backResults:"Back to results", integration:"Open MealPlanner settings",
+  manage_key:"To plan meals, reconfigure MealPlanner with the server’s admin key (mealplanner key show admin).",
+  update_api:"Update the MealPlanner API in the container with mealplanner update.",
+  unreachable:"Could not reach the server or agent.", auth:"The server rejected its key.",
   none:"No dinner planned for today.", empty:"No meals planned for this week.", offline:"MealPlanner is unavailable.",
   noWeek:"No MealPlanner week sensor is available.", missing:"Select a MealPlanner week sensor in the card settings.", close:"Close", retry:"Try again",
   details:"View recipe", loading:"Loading recipe…", failed:"The recipe could not be loaded.",
@@ -54,6 +70,16 @@ const en = {
 };
 const da: typeof en = {
   title:"Madplan", tonight:"Dagens aftensmad", week:"Ugens måltider", average:"Gennemsnit pr. måltid",
+  unplanned:"Intet måltid planlagt", current:"Denne uge", next:"Næste uge", generate:"Generér uge", settings:"Indstillinger",
+  source:"Opskriftskilde", library:"Opskriftsbibliotek", provider:"Nye opskrifter med API-nøgle", agent:"Lokal Codex eller Claude", auto:"Lokal agent, ellers API-nøgle",
+  save:"Gem procenter", saved:"Procenterne er gemt.", total:"I alt", working:"Arbejder…", generated:"Ugeplanen er udgivet.",
+  search:"Søg opskrifter", recipeName:"Opskriftens navn", noResults:"Ingen opskrifter matcher.", missing_recipe:"Opskriften er utilgængelig.",
+  noIngredients:"Ingredienserne vises, når der er planlagt måltider.", groups:["Kylling","Svin","Okse","Fisk","Andet"],
+  weightHint:"Ønsket andel af aftensmåltider. Procenterne skal tilsammen give 100.",
+  planning:"Laver syv aftensmåltider…", more:"mangler at blive fordelt", over:"over målet", backResults:"Tilbage til søgeresultater", integration:"Åbn MealPlanners integrationsindstillinger",
+  manage_key:"For at skrive til madplanen skal du rekonfigurere MealPlanner med serverens administratornøgle (mealplanner key show admin).",
+  update_api:"Opdatér MealPlanner-API’et i containeren med mealplanner update.",
+  unreachable:"Kunne ikke kontakte serveren eller agenten.", auth:"Serveren afviste nøglen.",
   none:"Ingen aftensmad planlagt i dag.", empty:"Der er ingen måltider i denne uge.", offline:"MealPlanner er utilgængelig.",
   noWeek:"Ingen ugesensor fra MealPlanner er tilgængelig.", missing:"Vælg en ugesensor fra MealPlanner i kortets indstillinger.", close:"Luk", retry:"Prøv igen",
   details:"Vis opskrift", loading:"Henter opskrift…", failed:"Opskriften kunne ikke hentes.",
@@ -68,4 +94,4 @@ const da: typeof en = {
 };
 export type Text = typeof en;
 export const words = (locale: string) => locale.toLowerCase().startsWith("da") ? da : en;
-export const label = (text: Text, key: string) => Object.hasOwn(text, key) ? text[key as keyof Text] : key;
+export const label = (text: Text, key: string) => typeof text[key as keyof Text] === "string" ? text[key as keyof Text] as string : key;

@@ -147,3 +147,66 @@ test("sidebar discovers visible plans and preserves an open recipe across state 
     assert.equal(await page.locator("mealplanner-week-card").count(), 1);
   } finally { await page.close(); }
 });
+
+test("empty sidebar week, percentages, generation and combined ingredients on mobile", async () => {
+  const page = await setup(360);
+  try {
+    await page.evaluate(() => {
+      const home = window.home;
+      const entity = "sensor.household_week";
+      const full = home.states[entity];
+      const panel = document.createElement("mealplanner-panel");
+      document.querySelector("mealplanner-week-card").replaceWith(panel);
+      home.user = {is_admin: true};
+      const empty = {...full.attributes, meals: []};
+      let weights = [30, 20, 20, 15, 15];
+      const version = "ca412139-fbc3-46d8-aa67-e4915a40db19";
+      const oldFetch = home.fetchWithAuth;
+      home.fetchWithAuth = async (path, opts) => {
+        if (!path.includes("/week/")) return oldFetch(path, opts);
+        if (path.includes("/week/search")) return Response.json([{id:"a35f59ad-e075-4688-9d4c-9a4f158c6dd5",revision:2,name:"Kartoffelsuppe"}]);
+        if (path.includes("/week/recipe")) return Response.json({name:"Kartoffelsuppe",servings:2,steps:["Kog suppen."],ingredients:[{name:"Kartofler",quantity:400,unit:"Gram"}]});
+        if (path.includes("/weights")) {
+          if (opts?.body) weights = JSON.parse(opts.body).weights;
+          return Response.json({weights, version});
+        }
+        if (path.includes("/generate")) {
+          if (!window.canGenerate) return Response.json({code:"manage_key"}, {status:403});
+          window.generation = {path, ...JSON.parse(opts.body)};
+          panel.hass = {...home, states:{[entity]:full}};
+          return Response.json({});
+        }
+        if (path.includes("/calendar")) return Response.json({...empty, start_date:"2026-12-12", end_date:"2026-12-18"});
+        return Response.json([{name:"Kartofler",quantity:500,unit:"Gram"}]);
+      };
+      panel.hass = {...home, states:{[entity]:{state:"0",attributes:empty}}};
+    });
+    const table = page.getByRole("table");
+    await table.getByText("Intet måltid planlagt").first().waitFor();
+    assert.equal(await table.getByRole("row").count(), 7);
+    assert.equal(await table.getByText("Intet måltid planlagt").count(), 7);
+    await page.getByRole("button",{name:"Indstillinger"}).click();
+    await page.getByLabel("Kylling %").fill("40");
+    assert(await page.getByRole("button",{name:"Gem procenter"}).isDisabled());
+    await page.getByLabel("Svin %").fill("10");
+    await page.getByRole("button",{name:"Gem procenter"}).click();
+    await page.getByText("Procenterne er gemt.").waitFor();
+    await page.getByRole("button",{name:"Generér uge"}).click();
+    await page.getByRole("alert").getByText(/administratornøgle/).waitFor();
+    await page.evaluate(() => {window.canGenerate = true;});
+    await page.getByRole("button",{name:"Generér uge"}).click();
+    await page.getByText("Ugeplanen er udgivet.").waitFor();
+    assert.deepEqual(await page.evaluate(() => window.generation), {path:"/api/mealplanner/sensor.household_week/week/generate?start=2026-12-05",source:"library",language:"da"});
+    await page.getByRole("button",{name:"Ingredienser",exact:true}).click();
+    await page.getByText("500 g",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"Søg opskrifter"}).click();
+    await page.getByRole("searchbox").fill("Kartoffel");
+    await page.getByRole("searchbox").press("Enter");
+    await page.getByRole("button",{name:"Kartoffelsuppe"}).click();
+    await page.getByText("Kog suppen.").waitFor();
+    await page.getByRole("button",{name:"Næste uge"}).click();
+    await table.getByText("Intet måltid planlagt").first().waitFor();
+    assert.equal(await table.getByRole("row").count(), 7);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  } finally { await page.close(); }
+});

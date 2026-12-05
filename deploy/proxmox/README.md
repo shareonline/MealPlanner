@@ -30,7 +30,7 @@ Enter the new container with `pct enter <CTID>` on the node. In its root shell:
 mealplanner pair
 ```
 
-This shows the API URL on port 5080 and the read key. Install [MealPlanner in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=shareonline&repository=MealPlanner&category=integration), restart Home Assistant, then enter both values under **Settings → Devices & services → Add integration → MealPlanner**. The API listens on the container's LAN IPv4 addresses. Use an HTTPS reverse proxy when clients reach it over an untrusted network.
+This displays the API URL and the key for viewing meals. Run `mealplanner key show admin` to get the key for generating weeks and saving preferences. Install [MealPlanner in Marketplace or HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=shareonline&repository=MealPlanner&category=integration), restart Home Assistant, then enter the URL and the appropriate key under **Settings → Devices & services → Add integration → MealPlanner**. The API listens on the container's LAN IPv4 addresses. Use an HTTPS reverse proxy when clients reach it over an untrusted network.
 
 ### Manage the installation
 
@@ -40,6 +40,7 @@ Run `mealplanner` as root inside the container for the menu. The same operations
 | --- | --- |
 | `mealplanner update --reboot` | Installs the latest stable GitHub release, verifies its SHA-256 digest, restarts the API, checks an authenticated database-backed request, then reboots the guest. The current version exits without rebooting. |
 | `mealplanner update` | Performs the same upgrade and health check, keeping the guest running. |
+| `mealplanner ai openai` / `anthropic` / `off` | Configures the text model and provider key interactively, or disables provider-based text generation. |
 | `mealplanner auto-update on` | Enables a nightly update at 04:00–04:15 in the guest's time zone with reboot after a successful upgrade. Missed checks run after startup. |
 | `mealplanner auto-update off` / `status` | Disables the timer or shows its status. Scheduled updates are off by default. |
 | `mealplanner database external` / `local` | Selects the database, restarts the API, and verifies the new connection. A failed health check restores the previous settings. |

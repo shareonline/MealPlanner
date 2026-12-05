@@ -9,7 +9,7 @@ namespace MealPlanner.Infrastructure.Planning;
 public sealed class GenerationService(PlannerDbContext db, RecipeService recipes, PlanService plans,
     SettingsService preferences, AiKitchen ai, TimeProvider clock)
 {
-    public async Task<PlanView> GenerateAsync(GeneratePlan request, CancellationToken ct, bool scheduled = false)
+    public async Task<PlanView> GenerateAsync(GeneratePlan request, CancellationToken ct, bool scheduled = false, bool publish = false)
     {
         var settings = await preferences.ReadAsync(ct);
         var today = preferences.Today(settings);
@@ -40,12 +40,12 @@ public sealed class GenerationService(PlannerDbContext db, RecipeService recipes
         }
         var input = new PlanInput
         {
-            StartDate = start, EndDate = start.AddDays(days - 1), Status = PlanStatus.Draft,
+            StartDate = start, EndDate = start.AddDays(days - 1), Status = publish ? PlanStatus.Published : PlanStatus.Draft,
             Meals = meals.ToArray()
         };
         return await plans.SaveAsync(null, default, input, ct, new GenerationRecord
         {
-            GeneratedUtc = clock.GetUtcNow().UtcDateTime, Source = request.UseAi ? "OpenAI" : "Recipe library",
+            GeneratedUtc = clock.GetUtcNow().UtcDateTime, Source = request.UseAi ? ai.TextProvider : "Recipe library",
             ScheduledFor = scheduled ? start : null
         });
     }

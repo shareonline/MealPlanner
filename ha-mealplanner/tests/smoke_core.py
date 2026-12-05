@@ -19,6 +19,7 @@ from aiohttp import ClientSession, web
 from aiohttp.test_utils import TestServer
 
 from homeassistant import bootstrap, loader
+from homeassistant.auth.const import GROUP_ID_ADMIN
 from homeassistant.components import frontend
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
@@ -39,7 +40,10 @@ def fixture(token):
             raise web.HTTPUnauthorized
         path = request.match_info["path"]
         if path == "settings":
-            return web.json_response({"timeZoneId": "UTC", "weekStartsOn": "Saturday"})
+            return web.json_response({"timeZoneId": "UTC", "weekStartsOn": "Saturday", "version": str(uuid4()),
+                                      "proteinWeights": [30, 20, 20, 15, 15]})
+        if path.startswith("weeks/") and path.endswith("/ingredients"):
+            return web.json_response([{"name": "Beans", "unit": "Gram", "quantity": 200}])
         if path == "mealplans/upcoming":
             start = date.fromisoformat(request.query["from"])
             if not start <= today < start + timedelta(days=int(request.query["days"])):
@@ -97,6 +101,16 @@ async def verify(hass, url, token, port):
         async with session.get(base + panel_module["module_url"]) as response:
             bundle = await response.text()
             assert response.status == 200 and "mealplanner-panel" in bundle and "mealplanner-week-card" in bundle
+        week_route = f"{base}/api/mealplanner/{week_id}/week"
+        query = {"start": week.attributes["start_date"]}
+        async with session.get(week_route + "/calendar", headers=headers, params=query) as response:
+            assert response.status == 200 and (await response.json())["meals"]
+        async with session.post(week_route + "/generate", headers=access, params=query, json={"source": "library"}) as response:
+            assert response.status == 403
+        async with session.get(week_route + "/weights", headers=headers, params=query) as response:
+            assert response.status == 200 and sum((await response.json())["weights"]) == 100
+        async with session.get(week_route + "/ingredients", headers=headers, params=query) as response:
+            assert response.status == 200 and isinstance(await response.json(), list)
         async with session.get(route + "/recipe") as response:
             assert response.status == 401, response.status
         async with session.get(route + "/recipe", headers=access) as response:
@@ -141,6 +155,52 @@ async def verify(hass, url, token, port):
     print(f"Core smoke passed: {len(entities)} entities, {week.state} scheduled meals, recipe revision, full photo, thumbnail, permissions, options and reload.")
 
 
+async def verify_empty_installation(hass, url, token, port):
+    # This mode runs only with a disposable CI database.
+    flow = hass.config_entries.flow
+    result = await flow.async_init("mealplanner", context={"source": "user"})
+    result = await flow.async_configure(result["flow_id"], {"url": url, "api_token": token})
+    await hass.async_block_till_done()
+    entry = result["result"]
+    assert entry.state == ConfigEntryState.LOADED
+    week_id = er.async_get(hass).async_get_entity_id("sensor", "mealplanner", entry.entry_id + "_week")
+    week = hass.states.get(week_id)
+    assert week.state == "0", "This test needs a fresh database"
+    user = await hass.auth.async_create_user("Kitchen administrator", group_ids=[GROUP_ID_ADMIN])
+    refresh = await hass.auth.async_create_refresh_token(user, client_id="http://localhost/")
+    headers = {"Authorization": "Bearer " + hass.auth.async_create_access_token(refresh)}
+    root = f"http://127.0.0.1:{port}/api/mealplanner/{week_id}"
+    query = {"start": week.attributes["start_date"]}
+    async with ClientSession(headers=headers) as session:
+        async def call(method, action, *, body=None, **extra):
+            async with session.request(method, root + "/week/" + action, params=query | extra, json=body) as response:
+                assert response.status == 200, (action, response.status, await response.text())
+                return await response.json()
+
+        weights = await call("GET", "weights")
+        weights["weights"] = [100, 0, 0, 0, 0]
+        saved = await call("POST", "weights", body=weights)
+        assert saved["weights"] == weights["weights"]
+        for offset in (0, 7):
+            query["start"] = (date.fromisoformat(week.attributes["start_date"]) + timedelta(days=offset)).isoformat()
+            assert not (await call("GET", "calendar"))["meals"]
+            await call("POST", "generate", body={"source": "library", "language": "da"})
+            calendar = await call("GET", "calendar")
+            assert len({meal["date"] for meal in calendar["meals"]}) == 7
+            assert all("kylling" in meal["name"].lower() for meal in calendar["meals"])
+            assert any(line["quantity"] > 0 for line in await call("GET", "ingredients") if line["quantity"] is not None)
+            meal = calendar["meals"][0]
+            async with session.get(f"{root}/{meal['id']}/{meal['revision']}/recipe") as response:
+                assert response.status == 200 and (await response.json())["steps"]
+            async with session.post(root + "/week/generate", params=query, json={"source": "library"}) as response:
+                assert response.status == 409
+        assert hass.states.get(week_id).state == "7"
+        results = await call("GET", "search", q="kylling")
+        detail = await call("GET", "recipe", id=results[0]["id"], revision=str(results[0]["revision"]))
+        assert detail["ingredients"] and detail["steps"]
+    print("Real API and Home Assistant passed: empty installation, preferences, both weeks, recipes, ingredients and duplicate protection.")
+
+
 async def main():
     token = uuid4().hex
     async with fixture(token) as local:
@@ -160,7 +220,11 @@ async def main():
             try:
                 assert await bootstrap.async_from_config_dict(config, hass)
                 await hass.async_start()
-                await verify(hass, url, token, port)
+                if os.environ.get("MEALPLANNER_TEST_EMPTY_INSTALL") == "1":
+                    assert os.environ.get("MEALPLANNER_TEST_URL")
+                    await verify_empty_installation(hass, url, token, port)
+                else:
+                    await verify(hass, url, token, port)
             finally:
                 await hass.async_stop(force=True)
 

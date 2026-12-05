@@ -1,14 +1,32 @@
 """Authenticated, entity-scoped access to scheduled recipe revisions and images."""
 
+from datetime import date, timedelta
+from uuid import UUID
+
 from aiohttp import web
 
 from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components.http import KEY_HASS, KEY_HASS_USER, HomeAssistantView
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
-from .api import ApiError, InvalidAuth, Missing
+from .api import ApiError, InvalidAuth, Missing, RequestRejected
 from .const import DOMAIN
+
+
+def week_entry(request, entity_id, *, manage=False):
+    hass = request.app[KEY_HASS]
+    user = request[KEY_HASS_USER]
+    if (manage and not user.is_admin) or not user.permissions.check_entity(entity_id, POLICY_READ):
+        raise web.HTTPForbidden
+    entity = er.async_get(hass).async_get(entity_id)
+    if entity is None or entity.platform != DOMAIN or entity.unique_id != f"{entity.config_entry_id}_week":
+        raise web.HTTPNotFound
+    entry = hass.config_entries.async_get_entry(entity.config_entry_id)
+    if entry is None or entry.state != ConfigEntryState.LOADED:
+        raise web.HTTPServiceUnavailable
+    return entry
 
 
 class RecipeView(HomeAssistantView):
@@ -17,19 +35,12 @@ class RecipeView(HomeAssistantView):
     requires_auth = True
 
     async def get(self, request, entity_id, recipe_id, revision, kind):
-        hass = request.app[KEY_HASS]
-        if not request[KEY_HASS_USER].permissions.check_entity(entity_id, POLICY_READ):
-            raise web.HTTPForbidden
-        entity = er.async_get(hass).async_get(entity_id)
-        if entity is None or entity.platform != DOMAIN or entity.unique_id != f"{entity.config_entry_id}_week":
-            raise web.HTTPNotFound
-        entry = hass.config_entries.async_get_entry(entity.config_entry_id)
-        if entry is None or entry.state != ConfigEntryState.LOADED:
-            raise web.HTTPServiceUnavailable
+        entry = week_entry(request, entity_id)
         coordinator = entry.runtime_data
         if not coordinator.last_update_success:
             raise web.HTTPServiceUnavailable
-        meal = next((m for m in coordinator.data.meals
+        visible = coordinator.data.meals + coordinator.next_week_meals
+        meal = next((m for m in visible
                      if m["id"] == recipe_id and str(m["revision"]) == revision), None)
         if meal is None:
             raise web.HTTPNotFound
@@ -49,3 +60,81 @@ class RecipeView(HomeAssistantView):
             raise web.HTTPServiceUnavailable from err
         except ApiError as err:
             raise web.HTTPBadGateway from err
+
+
+class WeekView(HomeAssistantView):
+    url = "/api/mealplanner/{entity_id}/week/{action}"
+    name = "api:mealplanner:week"
+    requires_auth = True
+
+    async def get(self, request, entity_id, action):
+        return await self._handle(request, entity_id, action, False)
+
+    async def post(self, request, entity_id, action):
+        return await self._handle(request, entity_id, action, True)
+
+    async def _handle(self, request, entity_id, action, write):
+        if action not in (("generate", "weights") if write else ("calendar", "ingredients", "weights", "search", "recipe")):
+            raise web.HTTPNotFound
+        entry = week_entry(request, entity_id, manage=write or action in ("search", "recipe"))
+        coordinator = entry.runtime_data
+        client = coordinator.client
+        schedule = coordinator.data
+        try:
+            start = date.fromisoformat(request.query.get("start", ""))
+            if start not in (schedule.start, schedule.start + timedelta(days=7)):
+                raise ValueError
+            body = await request.json() if write else {}
+            if not isinstance(body, dict):
+                raise ValueError
+            if action == "calendar":
+                meals = await client.meals(start, 7)
+                if start != schedule.start:
+                    coordinator.next_week_meals = meals
+                result = {"mealplanner_week": True, "start_date": start.isoformat(),
+                          "end_date": (start + timedelta(days=6)).isoformat(), "today": schedule.today.isoformat(), "meals": meals}
+            elif action == "ingredients":
+                result = await client.request("GET", f"weeks/{start}/ingredients")
+            elif action == "search":
+                term = request.query.get("q", "").strip()
+                if not 1 <= len(term) <= 200:
+                    raise ValueError
+                page = await client.request("GET", "recipes", params={"search": term, "pageSize": 25})
+                result = [{"id": item["id"], "name": item["name"], "revision": item["revision"]} for item in page["items"]]
+            elif action == "recipe":
+                recipe = await client.recipe(str(UUID(request.query["id"])), int(request.query["revision"]))
+                result = {"name": recipe["recipe"]["name"], "servings": recipe["recipe"]["baseServings"],
+                          "ingredients": recipe["ingredients"], "steps": recipe["steps"]}
+            elif action == "weights":
+                if write:
+                    weights = body.get("weights")
+                    if not isinstance(weights, list) or len(weights) != 5 or any(type(w) is not int or not 0 <= w <= 100 for w in weights) or sum(weights) != 100:
+                        raise ValueError
+                    settings = await client.request("PUT", "settings/protein-weights",
+                                                    params={"version": str(UUID(str(body["version"])))}, body=weights)
+                else:
+                    settings = await client.settings()
+                if "proteinWeights" not in settings:
+                    raise Missing()
+                result = {"weights": settings["proteinWeights"], "version": settings["version"]}
+            else:
+                source = body.get("source")
+                language = "da" if str(body.get("language", "")).startswith("da") else "en"
+                if source in ("library", "provider", "local", "auto"):
+                    await client.request("POST", f"weeks/{start}/generate",
+                                         params={"source": source, "language": language}, timeout=210)
+                else:
+                    raise ValueError
+                await coordinator.async_refresh()
+                result = {"start": start.isoformat()}
+        except (ValueError, KeyError, TypeError):
+            raise web.HTTPBadRequest from None
+        except InvalidAuth:
+            return web.json_response({"code": "manage_key" if write else "auth"}, status=403)
+        except Missing:
+            return web.json_response({"code": "missing_recipe" if action == "recipe" else "update_api"}, status=404)
+        except RequestRejected as err:
+            return web.json_response({"message": str(err)}, status=err.status)
+        except (ApiError, HomeAssistantError, TimeoutError):
+            return web.json_response({"code": "unreachable"}, status=502)
+        return web.json_response(result, headers={"Cache-Control": "private, no-store"})

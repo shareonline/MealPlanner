@@ -1,0 +1,106 @@
+[
+  {
+    "name": "Torsk med ærter, kartofler og dild",
+    "description": "Dampet torsk med kartofler og en kold dildcreme.",
+    "baseServings": 2,
+    "preparationMinutes": 10,
+    "cookingMinutes": 20,
+    "difficulty": "Easy",
+    "nutritionPerServing": {
+      "calories": 480,
+      "proteinGrams": 44,
+      "carbohydrateGrams": 53,
+      "fatGrams": 10
+    },
+    "tags": [
+      "Fish"
+    ],
+    "ingredients": [
+      {
+        "name": "Torsk",
+        "quantity": 340,
+        "unit": "Gram"
+      },
+      {
+        "name": "Kartofler",
+        "quantity": 450,
+        "unit": "Gram"
+      },
+      {
+        "name": "Ærter",
+        "quantity": 160,
+        "unit": "Gram"
+      },
+      {
+        "name": "Skyr",
+        "quantity": 100,
+        "unit": "Gram"
+      },
+      {
+        "name": "Dild",
+        "quantity": 5,
+        "unit": "Gram"
+      },
+      {
+        "name": "Olie",
+        "quantity": 16,
+        "unit": "Gram"
+      }
+    ],
+    "steps": [
+      "Skær kartoflerne i tern og kog dem møre i letsaltet vand i 15–20 minutter. Tilsæt ærterne de sidste 2 minutter.",
+      "Damp torsken under låg i 8–12 minutter afhængig af tykkelse, til kødet flager og er gennemtilberedt.",
+      "Rør skyr og hakket dild sammen. Vend kartofler og ærter i olie og servér med fisk og creme."
+    ]
+  },
+  {
+    "name": "Linsepasta med spinat og hytteost",
+    "description": "Tomatsauce med spinat og en cremet topping.",
+    "baseServings": 2,
+    "preparationMinutes": 5,
+    "cookingMinutes": 18,
+    "difficulty": "Easy",
+    "nutritionPerServing": {
+      "calories": 495,
+      "proteinGrams": 37,
+      "carbohydrateGrams": 60,
+      "fatGrams": 12
+    },
+    "tags": [
+      "Other",
+      "Vegetarian"
+    ],
+    "ingredients": [
+      {
+        "name": "Rød linsepasta",
+        "quantity": 160,
+        "unit": "Gram"
+      },
+      {
+        "name": "Hytteost",
+        "quantity": 240,
+        "unit": "Gram"
+      },
+      {
+        "name": "Hakkede tomater",
+        "quantity": 350,
+        "unit": "Gram"
+      },
+      {
+        "name": "Spinat",
+        "quantity": 150,
+        "unit": "Gram"
+      },
+      {
+        "name": "Olie",
+        "quantity": 12,
+        "unit": "Gram"
+      }
+    ],
+    "steps": [
+      "Kog linsepastaen efter pakkens anvisning.",
+      "Varm tomater og olie i en gryde i 10 minutter. Vend spinaten i og lad den falde sammen.",
+      "Vend pastaen i saucen og fordel hytteosten ovenpå."
+    ]
+  }
+]

@@ -56,5 +56,6 @@ public sealed class PlannerSettings
     public string Preferences { get; set; } = "";
     public int RyeBreadDays { get; set; } = 1;
     public string[] PreferredIngredients { get; set; } = [];
+    public int[] ProteinWeights { get; set; } = [30, 20, 20, 15, 15];
     public bool ScheduleEnabled { get; set; }
 }

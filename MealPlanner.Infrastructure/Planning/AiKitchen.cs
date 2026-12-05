@@ -6,21 +6,24 @@ using MealPlanner.Domain;
 
 namespace MealPlanner.Infrastructure.Planning;
 
-public sealed record AiOptions(string? Key, string? TextModel, string? ImageModel);
+public sealed record AiOptions(string? Key, string? TextModel, string? ImageModel, string? ClaudeKey = null, string? ClaudeModel = null);
 
-public sealed class AiKitchen(HttpClient http, AiOptions options)
+public sealed class AiKitchen(HttpClient http, AiOptions options, HttpClient? claude = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
+        RespectNullableAnnotations = true,
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
     };
+
+    public string TextProvider => !string.IsNullOrWhiteSpace(options.ClaudeKey) && !string.IsNullOrWhiteSpace(options.ClaudeModel) ? "Anthropic" : "OpenAI";
 
     public async Task<Guid[]> SelectAsync(List<DayChoices> days, PlannerSettings settings, CancellationToken ct)
     {
         var menu = days.Select(d => new { d.Date, choices = d.Recipes.Select(r => new { r.Id, r.Name, r.Tags, r.Favorite, r.Rating }) });
         var result = await ChatAsync<Selection>(
             "Choose one recipe ID from each day's choices, in order. Prefer variety and honor household preferences. Choices are ranked by seasonality, household feedback and ingredient reuse. Return JSON with an ids array.",
-            new { settings.Preferences, settings.PreferredIngredients, settings.RyeBreadDays, menu }, ct);
+            new { settings.Preferences, settings.PreferredIngredients, settings.RyeBreadDays, proteinPercentages = ProteinMix.Groups.Zip(settings.ProteinWeights, (group, percent) => new { group, percent }), menu }, ct);
         if (result.Ids is null || result.Ids.Length != days.Count || days.Where((d, i) => d.Recipes.All(r => r.Id != result.Ids[i])).Any())
             throw InvalidResponse();
         return result.Ids;
@@ -31,8 +34,27 @@ public sealed class AiKitchen(HttpClient http, AiOptions options)
             "Create one practical recipe. Return only a JSON object with name, description, baseServings, preparationMinutes, cookingMinutes, difficulty (Easy, Medium, Advanced), nutritionPerServing (calories, proteinGrams, carbohydrateGrams, fatGrams), tags (strings), ingredients (name, quantity, unit, optional note), steps (strings). Quantities cover baseServings. Units are Gram, Kilogram, Millilitre, Litre, Piece, Teaspoon, Tablespoon, Pinch or ToTaste. Only ToTaste uses null quantity. Nutrients are estimates per portion.",
             new { description, settings.Servings, settings.MinCalories, settings.MaxCalories, settings.MinProtein, settings.MaxProtein, settings.Preferences, settings.PreferredIngredients }, ct);
 
+    public Task<WeekRecipes> SuggestWeekAsync(string prompt, CancellationToken ct) =>
+        ChatAsync<WeekRecipes>(prompt, new { task = "Generate the seven dinners" }, ct);
+
     private async Task<T> ChatAsync<T>(string instruction, object data, CancellationToken ct) where T : class
     {
+        if (TextProvider == "Anthropic")
+        {
+            if (claude is null) throw new PlannerException(503, "Configure the Claude text provider.");
+            using var response = await PostAsync("messages", new {
+                model = options.ClaudeModel, max_tokens = 12000, system = instruction,
+                messages = new[] { new { role = "user", content = JsonSerializer.Serialize(data, Json) } }
+            }, ct, claude);
+            try
+            {
+                var content = response.RootElement.GetProperty("content").EnumerateArray()
+                    .FirstOrDefault(block => block.GetProperty("type").GetString() == "text");
+                return JsonSerializer.Deserialize<T>(content.GetProperty("text").GetString()!, Json) ?? throw InvalidResponse();
+            }
+            catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or ArgumentNullException)
+            { throw InvalidResponse(); }
+        }
         RequireModel(options.TextModel);
         using var result = await PostAsync("chat/completions", new
         {
@@ -69,11 +91,11 @@ public sealed class AiKitchen(HttpClient http, AiOptions options)
             throw new PlannerException(503, "Configure an OpenAI API key and model to enable this feature.");
     }
 
-    private async Task<JsonDocument> PostAsync(string path, object payload, CancellationToken ct)
+    private async Task<JsonDocument> PostAsync(string path, object payload, CancellationToken ct, HttpClient? client = null)
     {
         try
         {
-            using var response = await http.PostAsJsonAsync(path, payload, Json, ct);
+            using var response = await (client ?? http).PostAsJsonAsync(path, payload, Json, ct);
             if (!response.IsSuccessStatusCode) throw new PlannerException(502, $"The generation provider returned HTTP {(int)response.StatusCode}.");
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
             return await JsonDocument.ParseAsync(stream, cancellationToken: ct);
