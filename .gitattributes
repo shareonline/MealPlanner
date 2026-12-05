@@ -1,6 +1,7 @@
 deploy/proxmox/*.sh text eol=lf
 deploy/proxmox/*.py text eol=lf
 deploy/proxmox/*.service text eol=lf
+deploy/proxmox/*.conf text eol=lf
 deploy/proxmox/*.timer text eol=lf
 deploy/proxmox/tests/*.sh text eol=lf
 deploy/proxmox/tests/*.py text eol=lf

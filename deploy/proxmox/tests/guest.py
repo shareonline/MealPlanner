@@ -2,10 +2,12 @@
 import hashlib
 import importlib.machinery
 import importlib.util
+import os
 import pwd
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 from unittest.mock import patch
 from urllib.request import Request, urlopen
@@ -16,8 +18,17 @@ spec = importlib.util.spec_from_loader(loader.name, loader)
 m = importlib.util.module_from_spec(spec)
 loader.exec_module(m)
 
+
+def verify_shell_menu():
+    env = dict(os.environ, PATH="/usr/bin:/bin")
+    menu = subprocess.run(["sh", "-c", "command -v mealplanner && mealplanner"], input="\n",
+                          text=True, capture_output=True, check=True, env=env)
+    assert "/usr/bin/mealplanner" in menu.stdout and "Opsæt Codex-agent" in menu.stdout
+
+
 if "--check" in sys.argv:
     m.healthy()
+    verify_shell_menu()
     m.run("systemctl", "is-enabled", "--quiet", m.AGENT_UNIT.name)
     m.run("systemctl", "is-active", "--quiet", m.AGENT_UNIT.name)
     admin = m.config()["Authentication"]["AdminToken"]
@@ -39,6 +50,30 @@ def local_run(*args, **kwargs):
         reboots.append(True)
         return
     return original_run(*args, **kwargs)
+
+
+if "--upgrade-from-v150" in sys.argv:
+    old_archive = Path("/tmp/mealplanner-v1.5.0.tar.gz")
+    with old_archive.open("rb") as stream:
+        old_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    assert old_digest == "1416a7a31d18bbd03270cfbdb341cf7ca89d3a1b6a278e3d4fac12e28963996e"
+    with tarfile.open(old_archive) as bundle:
+        bundle.extract("./mealplanner-admin.py", "/tmp/v150-installer", filter="data")
+    loader = importlib.machinery.SourceFileLoader("old_manager", "/tmp/v150-installer/mealplanner-admin.py")
+    legacy = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(legacy)
+    current_archive = archive
+    with patch.object(legacy, "latest", return_value=("v1.5.0", old_digest)) as latest, patch.object(legacy, "run", local_run):
+        archive = old_archive
+        legacy.main(["install", "local"])
+        assert shutil.which("mealplanner", path="/usr/bin:/bin") is None
+        archive = current_archive
+        latest.return_value = ("v1.5.1", digest)
+        legacy.main(["update"])
+    verify_shell_menu()
+    # This operation calls runuser from /usr/sbin with a restricted caller PATH.
+    original_run("mealplanner", "database", "local", env=dict(os.environ, PATH="/usr/bin:/bin"))
+    sys.exit(0)
 
 
 def status(token):

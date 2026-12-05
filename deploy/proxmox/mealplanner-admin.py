@@ -432,6 +432,8 @@ def main(argv):
     os.umask(0o022)
     if os.getuid() != 0:
         raise ValueError("Use the root shell inside the MealPlanner container.")
+    # A Proxmox console or 'su' can inherit a PATH without administrative tools.
+    os.environ["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
     if args.command == "install" or (args.command == "update" and args.reboot):
         if subprocess.run(["systemd-detect-virt", "--quiet", "--container"]).returncode:
             raise ValueError("This operation must run inside the MealPlanner container.")

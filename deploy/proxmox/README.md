@@ -40,6 +40,12 @@ Guiden installerer Codex fra npm og kører agenten under brugeren `mealplanner-c
 
 Run `mealplanner` as root inside the container for the menu. The same operations are available as commands.
 
+Hvis en ældre installation viser `mealplanner: command not found`, så kør denne ene gang i containeren. Derefter kan du skrive `mealplanner` direkte i samme terminal.
+
+```sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /usr/local/sbin/mealplanner update
+```
+
 | Command | Result |
 | --- | --- |
 | `mealplanner update --reboot` | Installs the latest stable GitHub release, verifies its SHA-256 digest, restarts the API, checks an authenticated database-backed request, then reboots the guest. The current version exits without rebooting. |

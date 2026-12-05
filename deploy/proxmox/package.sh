@@ -10,6 +10,6 @@ dotnet publish MealPlanner.WebApi/MealPlanner.WebApi.csproj -c Release -r linux-
 install -m 755 deploy/proxmox/mealplanner-admin.py "$work/mealplanner-admin.py"
 install -d "$work/agents"
 install -m 644 agents/{worker,mealplanner_client}.py "$work/agents/"
-install -m 644 deploy/proxmox/mealplanner*.service deploy/proxmox/mealplanner*.timer LICENSE "$work/"
+install -m 644 deploy/proxmox/mealplanner*.service deploy/proxmox/mealplanner*.timer deploy/proxmox/mealplanner-cli.conf LICENSE "$work/"
 tar -C "$work" -czf "$out/mealplanner-linux-x64.tar.gz" .
 install -m 755 "$work/mealplanner-admin.py" "$out/mealplanner-admin.py"
