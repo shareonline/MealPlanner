@@ -7,6 +7,7 @@ Run from the MealPlanner repository root on Linux with Home Assistant installed.
 
 import asyncio
 import base64
+import json
 from datetime import date, datetime, timedelta, timezone
 import os
 from pathlib import Path
@@ -133,7 +134,7 @@ async def verify(hass, url, token, port):
             assert response.status == 404
     assert token not in str(week.attributes)
     options = await hass.config_entries.options.async_init(entry.entry_id)
-    await hass.config_entries.options.async_configure(options["flow_id"], {"interval": 5, "week_start": "Sunday"})
+    await hass.config_entries.options.async_configure(options["flow_id"], {"interval": 5, "week_start": "sunday"})
     await hass.async_block_till_done()
     assert entry.runtime_data.update_interval == timedelta(minutes=5)
     assert entry.runtime_data.week_start == "Sunday"
@@ -207,7 +208,14 @@ async def verify_empty_installation(hass, url, token, port):
             assert request.headers.get("Authorization") == "Bearer fixture-key"
             payload = await request.json()
             assert payload["model"] == "test-model"
-            return web.json_response({"choices": [{"message": {"content": '{"ok":true}'}}]})
+            prompt = payload["messages"][0]["content"]
+            answer = {"ok": True}
+            if "Create one dinner" in prompt:
+                assert "Danish" in prompt
+                answer = {"recipes":[{"name":"Kartoffelfad fra testmodellen", "baseServings":2, "cookingMinutes":20,
+                          "nutritionPerServing":{"calories":500,"proteinGrams":40},
+                          "ingredients":[{"name":"Kartofler","quantity":400,"unit":"Gram"}],"steps":["Bag kartoflerne."]}]}
+            return web.json_response({"choices": [{"message": {"content": json.dumps(answer)}}]})
         model = web.Application()
         model.router.add_post("/v1/chat/completions", answer)
         async with TestServer(model) as provider:
@@ -215,6 +223,11 @@ async def verify_empty_installation(hass, url, token, port):
                                "model":"test-model", "apiKey":"fixture-key", "version":connection["version"]})
             assert saved["hasKey"] and "fixture-key" not in str(saved)
             assert (await call("POST", "connection-test", body={}))["ok"]
+            rows = (await call("GET", "calendar"))["meals"]
+            await call("POST", "edit", body={"action":"day", "date":rows[0]["date"], "source":"provider",
+                "expected":week_slots(rows)})
+            after_ai = (await call("GET", "calendar"))["meals"]
+            assert after_ai[0]["name"] == "Kartoffelfad fra testmodellen" and rows[1:] == after_ai[1:]
         ordinary = await hass.auth.async_create_user("Madplanlægger", group_ids=[GROUP_ID_USER])
         token = await hass.auth.async_create_refresh_token(ordinary, client_id="http://localhost/")
         ordinary_headers = {"Authorization": "Bearer " + hass.auth.async_create_access_token(token)}
@@ -225,11 +238,8 @@ async def verify_empty_installation(hass, url, token, port):
             assert await response.json() == {"plan": True, "edit": False, "admin": False}
         async with session.get(root+"/week/connection", params=query, headers=ordinary_headers) as response:
             assert response.status == 403
-        def snapshot(rows):
-            return [{"id":m["id"], "date":m["date"], "type":m["type"], "revision":m["revision"],
-                     "servings":m["servings"], "leftoverFrom":m["leftover_from"]} for m in rows]
         before = (await call("GET", "calendar"))["meals"]
-        change = {"action":"day", "date":before[0]["date"], "expected":snapshot(before)}
+        change = {"action":"day", "date":before[0]["date"], "expected":week_slots(before)}
         async with session.post(root+"/week/edit", params=query, headers=ordinary_headers, json=change) as response:
             assert response.status == 200, await response.text()
         after = (await call("GET", "calendar"))["meals"]
@@ -238,6 +248,11 @@ async def verify_empty_installation(hass, url, token, port):
         async with session.post(root+"/week/edit", params=query, headers=ordinary_headers, json=change) as response:
             assert response.status == 403
     print("Real API and Home Assistant passed: empty installation, preferences, both weeks, recipes, ingredients and duplicate protection.")
+
+
+def week_slots(rows):
+    return [{"id":m["id"], "date":m["date"], "type":m["type"], "revision":m["revision"],
+             "servings":m["servings"], "leftoverFrom":m["leftover_from"]} for m in rows]
 
 
 async def main():

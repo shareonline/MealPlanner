@@ -84,6 +84,8 @@ class MealPlannerFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class MealPlannerOptions(config_entries.OptionsFlowWithReload):
     async def async_step_init(self, user_input=None):
         if user_input is not None:
+            if user_input.get("week_start") in {day.lower() for day in WEEKDAYS}:
+                user_input = {**user_input, "week_start": user_input["week_start"].capitalize()}
             return self.async_create_entry(data=user_input)
         options = self.config_entry.options
         return self.async_show_form(step_id="init", data_schema=vol.Schema({
@@ -91,6 +93,6 @@ class MealPlannerOptions(config_entries.OptionsFlowWithReload):
                 SelectSelector(SelectSelectorConfig(options=["da", "en"], translation_key="language")),
             vol.Required("interval", default=options.get("interval", DEFAULT_INTERVAL)):
                 vol.All(vol.Coerce(int), vol.Range(min=1, max=120)),
-            vol.Required("week_start", default=options.get("week_start", "household")):
-                SelectSelector(SelectSelectorConfig(options=["household", *WEEKDAYS], translation_key="week_start")),
+            vol.Required("week_start", default=options.get("week_start", "household").lower()):
+                SelectSelector(SelectSelectorConfig(options=["household", *(d.lower() for d in WEEKDAYS)], translation_key="week_start")),
         }))

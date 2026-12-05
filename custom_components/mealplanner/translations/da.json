@@ -54,13 +54,13 @@
     "week_start": {
       "options": {
         "household": "Følg husstanden",
-        "Monday": "Mandag",
-        "Tuesday": "Tirsdag",
-        "Wednesday": "Onsdag",
-        "Thursday": "Torsdag",
-        "Friday": "Fredag",
-        "Saturday": "Lørdag",
-        "Sunday": "Søndag"
+        "monday": "Mandag",
+        "tuesday": "Tirsdag",
+        "wednesday": "Onsdag",
+        "thursday": "Torsdag",
+        "friday": "Fredag",
+        "saturday": "Lørdag",
+        "sunday": "Søndag"
       }
     },
     "language": {

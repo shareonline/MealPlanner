@@ -299,3 +299,48 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   } finally {await page.close();}
 });
+
+test("household settings, member roles and recipe creation use the management API", async () => {
+  const page = await setup(420);
+  try {
+    await page.evaluate(() => {
+      const panel = document.createElement(window.panelName);
+      document.querySelector("mealplanner-week-card").replaceWith(panel);
+      const household={version:"v1",timeZoneId:"Europe/Copenhagen",weekStartsOn:"Monday",servings:2,days:7,weekdayMinutes:30,
+        weekendMinutes:60,minCalories:400,maxCalories:700,minProtein:30,maxProtein:55,ryeBreadDays:1,preferences:"",preferredIngredients:[]};
+      const membership={users:[{id:"1",name:"Anna"}],grants:[]};
+      window.writes=[];
+      panel.hass={...window.home,user:{is_admin:true},fetchWithAuth:async(path,opts)=>{
+        const action=new URL(path,location.href).pathname.split("/").pop();
+        const body=opts?.body&&JSON.parse(opts.body);
+        if(body)window.writes.push({action,body});
+        if(action==="household")return Response.json(Object.assign(household,body||{}));
+        if(action==="members"){
+          if(body)membership.grants=[body];return Response.json(membership);
+        }
+        if(action==="manage" && body.method==="GET")return Response.json({items:[],totalCount:0});
+        if(action==="manage" && body.method==="POST")return Response.json({recipe:{...body.body,id:"created",version:"v1"},ingredients:body.body.ingredients,steps:body.body.steps});
+        return Response.json({});
+      }};
+    });
+    await page.getByRole("button",{name:"Husstand",exact:true}).click();
+    await page.getByLabel("Antal portioner").fill("4");
+    await page.getByRole("button",{name:"Gem husstand"}).click();
+    await page.getByText("Indstillingerne er gemt.").waitFor();
+    await page.getByRole("button",{name:"Brugeradgang",exact:true}).click();
+    await page.getByLabel("Anna").selectOption("Editor");
+    await page.getByRole("button",{name:"Gem rolle"}).click();
+    await page.getByText("Adgangen er opdateret.").waitFor();
+    await page.getByRole("button",{name:"Opskrifter og planer"}).click();
+    await page.getByRole("button",{name:"Ny opskrift",exact:true}).click();
+    await page.getByLabel("Opskriftens navn",{exact:true}).fill("Kartoffelsuppe");
+    await page.getByLabel("Ingrediens",{exact:true}).fill("Kartofler");
+    await page.getByLabel(/Fremgangsmåde · ét trin/).fill("Kog kartoflerne.");
+    await page.getByRole("button",{name:"Gem opskrift"}).click();
+    await page.getByText("Opskriften er gemt.").waitFor();
+    const writes=await page.evaluate(()=>window.writes);
+    assert.equal(writes.find(w=>w.action==="household").body.servings,4);
+    assert.equal(writes.find(w=>w.action==="members").body.role,"Editor");
+    assert.equal(writes.find(w=>w.action==="manage" && w.body.method==="POST").body.body.ingredients[0].name,"Kartofler");
+  } finally {await page.close();}
+});
