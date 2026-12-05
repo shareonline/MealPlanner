@@ -19,7 +19,8 @@ import sys
 import tarfile
 import tempfile
 import time
-from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request, urlopen
 
 ROOT = Path("/opt/mealplanner")
 CURRENT = ROOT / "current"
@@ -31,6 +32,13 @@ REPO = "shareonline/MealPlanner"
 ASSET = "mealplanner-linux-x64.tar.gz"
 LOCAL = "Host=/var/run/postgresql;Database=mealplanner;Username=mealplanner"
 PORT = 5080
+AGENT = "mealplanner-codex"
+AGENT_HOME = Path("/var/lib") / AGENT
+AGENT_UNIT = Path("/etc/systemd/system") / (AGENT + ".service")
+AGENT_KEY = Path("/etc/mealplanner-codex/agent.key")
+CLI_PREFIX = ROOT / "codex-cli"
+CLI_VERSION = "0.174.0"
+UNIT_MARKER = b"# Managed by MealPlanner\n"
 
 
 def run(*args, **kwargs):
@@ -163,18 +171,29 @@ def link(target, path):
     os.replace(temp, path)
 
 
+def atomic_file(path, data, mode, gid=0):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+        try:
+            out.write(data)
+            out.flush()
+            os.fchown(out.fileno(), 0, gid)
+            os.fchmod(out.fileno(), mode)
+            os.replace(out.name, path)
+        finally:
+            Path(out.name).unlink(missing_ok=True)
+
+
+def managed_agent():
+    return AGENT_UNIT.is_file() and AGENT_UNIT.read_bytes().startswith(UNIT_MARKER)
+
+
 def wire():
     link(CURRENT / "mealplanner-admin.py", Path("/usr/local/sbin/mealplanner"))
-    for unit in (SERVICE, TIMER, "mealplanner-update.service"):
-        path = Path("/etc/systemd/system") / unit
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
-            try:
-                out.write((CURRENT / unit).read_bytes())
-                out.flush()
-                os.fchmod(out.fileno(), 0o644)
-                os.replace(out.name, path)
-            finally:
-                Path(out.name).unlink(missing_ok=True)
+    units = [SERVICE, TIMER, "mealplanner-update.service"]
+    if managed_agent() and (CURRENT / AGENT_UNIT.name).is_file():
+        units.append(AGENT_UNIT.name)
+    for unit in units:
+        atomic_file(Path("/etc/systemd/system") / unit, (CURRENT / unit).read_bytes(), 0o644)
     run("systemctl", "daemon-reload")
     run("systemctl", "enable", SERVICE)
 
@@ -259,6 +278,8 @@ def deploy(install_mode=None, reboot=False):
             restart()
         raise
     print(f"MealPlanner {version} is running.")
+    if managed_agent():
+        run("systemctl", "--no-block", "try-restart", AGENT_UNIT.name)
     for folder in RELEASES.iterdir():
         if folder not in (old, target) and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", folder.name):
             if not folder.is_symlink() and (folder / ".sha256").is_file():
@@ -275,24 +296,118 @@ def pairing():
     print("Home Assistant read key:", config()["Authentication"]["ReadToken"])
 
 
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def local_api(method, path, token, body=None):
+    req = Request(f"http://127.0.0.1:{PORT}/api/{path}", method=method,
+                  data=json.dumps(body).encode() if body is not None else None,
+                  headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    with build_opener(ProxyHandler({}), NoRedirect).open(req, timeout=15) as reply:
+        return json.load(reply)
+
+
+def worker_key_valid(token):
+    try:
+        return bool(re.fullmatch(r"[a-fA-F0-9]{64}", token)) and local_api(
+            "GET", "local-agent/identity", token)["worker"]
+    except HTTPError as err:
+        if err.code in (401, 403):
+            return False
+        raise
+
+
+def configure_agent_key(admin, gid):
+    token = getpass.getpass("Agentnøgle fra Home Assistant (Enter for at genbruge eller oprette automatisk): ").strip()
+    if token and not worker_key_valid(token):
+        raise ValueError("Ugyldig agentnøgle. Brug en nøgle fra AI-forbindelse → Opret agentnøgle.")
+    folder = AGENT_KEY.parent
+    folder.mkdir(mode=0o750, exist_ok=True)
+    os.chown(folder, 0, gid)
+    os.chmod(folder, 0o750)
+    if not token and AGENT_KEY.exists() and worker_key_valid(AGENT_KEY.read_text().strip()):
+        print("Den gemte agentnøgle er gyldig.")
+        return
+    issued = None
+    if not token:
+        issued = local_api("POST", "kitchen/workers", admin, {"name": "Codex i MealPlanner-containeren"})
+        token = issued["token"]
+    try:
+        atomic_file(AGENT_KEY, (token + "\n").encode(), 0o640, gid)
+    except OSError:
+        if issued:
+            local_api("DELETE", "kitchen/members/" + issued["id"], admin)
+        raise
+
+
+def setup_codex():
+    admin = config()["Authentication"]["AdminToken"]
+    unit = (CURRENT / AGENT_UNIT.name).read_bytes()
+    custom_unit = AGENT_UNIT.exists() and not managed_agent()
+    if custom_unit and input("Erstat den eksisterende Codex-tjeneste og gem en sikkerhedskopi? [j/N] ").strip().lower() != "j":
+        return
+    try:
+        account = pwd.getpwnam(AGENT)
+    except KeyError:
+        run("useradd", "--system", "--user-group", "--create-home", "--home-dir", AGENT_HOME,
+            "--shell", "/usr/sbin/nologin", AGENT)
+        account = pwd.getpwnam(AGENT)
+    if (account.pw_uid == 0 or account.pw_gid != grp.getgrnam(AGENT).gr_gid
+            or account.pw_dir != str(AGENT_HOME) or not AGENT_HOME.is_dir()):
+        raise ValueError(f"Tjek tjenestekontoen {AGENT} og dens hjemmemappe {AGENT_HOME}.")
+
+    cli = CLI_PREFIX / "bin/codex"
+    env = {"HOME": str(AGENT_HOME), "USER": AGENT, "LOGNAME": AGENT,
+           "TERM": os.environ.get("TERM", "xterm"), "PATH": "/usr/bin:/bin"}
+    as_agent = dict(user=account.pw_uid, group=account.pw_gid, extra_groups=[], env=env, cwd=AGENT_HOME)
+    version = subprocess.run([cli, "--version"], capture_output=True, text=True, **as_agent) if cli.is_file() else None
+    if not version or version.returncode or version.stdout.strip() != "codex-cli " + CLI_VERSION:
+        print("Installerer Codex CLI …", flush=True)
+        apt("npm")
+        run("npm", "install", "--global", "--prefix", CLI_PREFIX, "--ignore-scripts",
+            "--include=optional", "--no-audit", "--no-fund", "@openai/codex@" + CLI_VERSION)
+        run(cli, "--version", **as_agent)
+    if subprocess.run([cli, "login", "status"], capture_output=True, **as_agent).returncode:
+        print("Åbn linket fra Codex på din telefon eller computer og godkend enhedskoden. "
+              "Aktivér om nødvendigt login med enhedskode i din ChatGPT-kontos sikkerhedsindstillinger.", flush=True)
+        run(cli, "login", "--device-auth", **as_agent)
+        run(cli, "login", "status", **as_agent)
+    else:
+        print("Codex er allerede logget ind.")
+    configure_agent_key(admin, account.pw_gid)
+    if custom_unit:
+        with tempfile.NamedTemporaryFile(prefix=AGENT_UNIT.name + ".backup-", dir=AGENT_UNIT.parent, delete=False) as out:
+            out.write(AGENT_UNIT.read_bytes())
+            print("Tidligere tjeneste gemt i", out.name)
+    atomic_file(AGENT_UNIT, unit, 0o644)
+    run("systemctl", "daemon-reload")
+    run("systemctl", "restart", AGENT_UNIT.name)
+    run("systemctl", "enable", AGENT_UNIT.name)
+    print("Agenten er forbundet til MealPlanner og starter automatisk efter genstart. "
+          "Vælg ‘Lokal Codex eller Claude’ som opskriftskilde i Home Assistant.")
+
+
 def menu():
     options = [
-        ("Show Home Assistant pairing details", ["pair"]),
-        ("Use PostgreSQL in this container", ["database", "local"]),
-        ("Use an existing PostgreSQL server", ["database", "external"]),
-        ("Rotate the admin key", ["key", "rotate", "admin"]),
-        ("Rotate the Home Assistant read key", ["key", "rotate", "read"]),
-        ("Install the latest release and reboot on success", ["update", "--reboot"]),
-        ("Enable automatic updates and container reboots", ["auto-update", "on"]),
-        ("Disable automatic updates", ["auto-update", "off"]),
+        ("Vis forbindelsesoplysninger til Home Assistant", ["pair"]),
+        ("Brug PostgreSQL i denne container", ["database", "local"]),
+        ("Brug en eksisterende PostgreSQL-server", ["database", "external"]),
+        ("Forny administratornøglen", ["key", "rotate", "admin"]),
+        ("Forny læsenøglen til Home Assistant", ["key", "rotate", "read"]),
+        ("Installér seneste version og genstart containeren", ["update", "--reboot"]),
+        ("Aktivér automatiske opdateringer og genstart", ["auto-update", "on"]),
+        ("Slå automatiske opdateringer fra", ["auto-update", "off"]),
+        ("Opsæt Codex-agent i containeren", ["codex", "setup"]),
     ]
     for index, (name, _) in enumerate(options, 1):
         print(f"{index}) {name}")
-    selection = input("Choice (Enter to exit): ").strip()
+    selection = input("Vælg et nummer (Enter for at afslutte): ").strip()
     if not selection:
         return None
     if not selection.isdigit() or not 1 <= int(selection) <= len(options):
-        raise ValueError("Invalid menu choice.")
+        raise ValueError("Ugyldigt menupunkt.")
     return options[int(selection) - 1][1]
 
 
@@ -302,6 +417,7 @@ def arguments(argv):
     for name in ("install", "database"):
         commands.add_parser(name).add_argument("mode", choices=["local", "external"])
     commands.add_parser("pair")
+    commands.add_parser("codex").add_argument("action", choices=["setup"])
     commands.add_parser("ai").add_argument("provider", choices=["openai", "anthropic", "off"])
     key = commands.add_parser("key")
     key.add_argument("action", choices=["show", "rotate"])
@@ -360,6 +476,8 @@ def main(argv):
             print("Text generation settings saved.")
         elif args.command == "pair":
             pairing()
+        elif args.command == "codex":
+            setup_codex()
         elif args.setting == "status":
             print(subprocess.run(["systemctl", "is-enabled", TIMER], capture_output=True, text=True).stdout.strip())
         else:

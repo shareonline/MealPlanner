@@ -13,7 +13,7 @@ DOCKER
 ct=$(docker run -d --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp \
   -v "$out:/assets:ro" -v "$PWD/deploy/proxmox/tests:/tests:ro" "$image")
 cleanup() {
-  if (( $? )); then docker logs --tail 40 "$ct" || true; docker exec "$ct" journalctl -u mealplanner -n 40 --no-pager || true; fi
+  if (( $? )); then docker logs --tail 40 "$ct" || true; docker exec "$ct" journalctl -u mealplanner -u mealplanner-codex -n 40 --no-pager || true; fi
   docker rm -f "$ct" >/dev/null
 }
 trap cleanup EXIT

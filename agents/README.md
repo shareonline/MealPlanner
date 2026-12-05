@@ -2,7 +2,13 @@
 
 Opdatér først API-containeren med `mealplanner update`. Installér derefter integrationen i Home Assistant og genstart Home Assistant. Brug administratornøglen fra `mealplanner key show admin` til integrationen. Åbn **MealPlanner → AI-forbindelse** for at vælge udbyder eller oprette en nøgle til en lokal agent. Under **Brugeradgang** kan du give andre lov til at planlægge.
 
-## Generér fra Home Assistant med din lokale agent
+## Kør Codex i MealPlanner-containeren
+
+Kør `mealplanner` som root i containeren og vælg **9) Opsæt Codex-agent i containeren**. Du kan også køre `mealplanner codex setup` direkte. Guiden installerer Codex CLI. Åbn linket på din telefon eller computer og godkend enhedskoden med din ChatGPT-konto. Indsæt agentnøglen fra Home Assistant, eller tryk Enter for at lade guiden oprette en. Ved gentagen opsætning genbruges gyldigt login og gemt agentnøgle.
+
+Vælg **Lokal Codex eller Claude** som opskriftskilde i Home Assistant. Agenten starter sammen med containeren. Under **AI-forbindelse** kan du se, om den er tilsluttet.
+
+## Kør Codex eller Claude på din egen computer
 
 Hent og udpak [mealplanner-agents.zip](https://github.com/shareonline/MealPlanner/releases/latest/download/mealplanner-agents.zip) på computeren, hvor du bruger Codex eller Claude. Behold filerne i mappen `agents` sammen. Du skal bruge Python 3.11 eller nyere og en lokalt installeret, indlogget Codex CLI eller Claude Code CLI. Agenten kontakter din MealPlanner-server over hjemmenettet og modtager opgaver for én eller syv dage. Den bruger CLI’ens eksisterende login.
 

@@ -8,6 +8,9 @@ namespace MealPlanner.WebApi.Controllers;
 [ApiController, Authorize(Policy = "Worker"), Route("api/local-agent")]
 public sealed class LocalAgentController(LocalKitchenAgent agent) : ControllerBase
 {
+    [HttpGet("identity")]
+    public IActionResult Identity() => Ok(new { worker = User.IsInRole("Worker") });
+
     [HttpPost("claim")]
     public ActionResult<AgentJob> Claim() => agent.Claim() is { } job ? Ok(job) : NoContent();
 

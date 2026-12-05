@@ -1,0 +1,26 @@
+# Managed by MealPlanner
+[Unit]
+Description=MealPlanner Codex-agent
+Wants=mealplanner.service network-online.target
+After=mealplanner.service network-online.target
+
+[Service]
+Type=notify
+User=mealplanner-codex
+Group=mealplanner-codex
+StateDirectory=mealplanner-codex
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/mealplanner-codex
+Environment=HOME=/var/lib/mealplanner-codex
+Environment=PATH=/opt/mealplanner/codex-cli/bin:/usr/bin:/bin
+Environment=MEALPLANNER_URL=http://127.0.0.1:5080
+Environment=MEALPLANNER_TOKEN_FILE=/etc/mealplanner-codex/agent.key
+ExecStart=/usr/bin/python3 /opt/mealplanner/current/agents/worker.py codex
+NoNewPrivileges=true
+UMask=0077
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target

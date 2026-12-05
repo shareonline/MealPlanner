@@ -1,7 +1,8 @@
-"""Exercise the real package and systemd service. Only GitHub downloads and reboot are intercepted."""
+"""Exercise the release in Debian systemd with a simulated personal Codex login."""
 import hashlib
 import importlib.machinery
 import importlib.util
+import pwd
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,10 @@ loader.exec_module(m)
 
 if "--check" in sys.argv:
     m.healthy()
+    m.run("systemctl", "is-enabled", "--quiet", m.AGENT_UNIT.name)
+    m.run("systemctl", "is-active", "--quiet", m.AGENT_UNIT.name)
+    admin = m.config()["Authentication"]["AdminToken"]
+    assert m.local_api("GET", "kitchen/connection", admin)["workerOnline"]
     sys.exit(0)
 
 archive = Path("/assets") / m.ASSET
@@ -44,6 +49,53 @@ def status(token):
         return exc.code
 
 
+def exercise_codex():
+    cli = m.CLI_PREFIX / "bin/codex"
+    marker = m.AGENT_HOME / "smoke-login"
+    real_subprocess = subprocess.run
+    logins = []
+
+    def simulate_login(args, **kwargs):
+        if list(args[:2]) == [cli, "login"]:
+            assert kwargs["user"] == pwd.getpwnam(m.AGENT).pw_uid != 0
+            assert kwargs["env"]["HOME"] == str(m.AGENT_HOME)
+            if args[2] == "--device-auth":
+                logins.append(True)
+                return real_subprocess(["touch", marker], **kwargs)
+            assert args[2] == "status"
+            return real_subprocess(["test", "-f", marker], **kwargs)
+        return real_subprocess(args, **kwargs)
+
+    with patch.object(subprocess, "run", simulate_login), patch("getpass.getpass", return_value=""):
+        with patch("builtins.input", return_value="9"):
+            m.main(m.menu())
+        first = m.AGENT_KEY.read_text()
+        assert m.worker_key_valid(first.strip())
+        assert m.AGENT_KEY.stat().st_mode & 0o777 == 0o640
+        assert marker.stat().st_uid == pwd.getpwnam(m.AGENT).pw_uid
+        help_text = original_run(cli, "exec", "--help", capture_output=True, text=True).stdout
+        for flag in ("--ignore-user-config", "--ephemeral", "--skip-git-repo-check", "--sandbox", "--output-last-message"):
+            assert flag in help_text
+        m.main(["codex", "setup"])
+        assert logins == [True] and m.AGENT_KEY.read_text() == first
+        admin = m.config()["Authentication"]["AdminToken"]
+        members = m.local_api("GET", "kitchen/members", admin)
+        assert sum(member["role"] == "Worker" for member in members) == 1
+        for invalid in [admin, m.config()["Authentication"]["ReadToken"], "0" * 64]:
+            with patch("getpass.getpass", return_value=invalid):
+                try:
+                    m.main(["codex", "setup"])
+                    raise AssertionError("Invalid worker key accepted")
+                except ValueError as exc:
+                    assert "Ugyldig agentnøgle" in str(exc)
+            assert m.AGENT_KEY.read_text() == first
+        pasted = m.local_api("POST", "kitchen/workers", admin, {"name": "Home Assistant"})["token"]
+        with patch("getpass.getpass", return_value=pasted):
+            m.main(["codex", "setup"])
+        assert m.AGENT_KEY.read_text().strip() == pasted
+        assert m.local_api("GET", "kitchen/connection", admin)["workerOnline"]
+
+
 with patch.object(m, "run", local_run), patch.object(m, "latest", return_value=("v1.0.0", digest)) as latest:
     m.main(["install", "local"])
     initial = m.config()
@@ -68,6 +120,7 @@ with patch.object(m, "run", local_run), patch.object(m, "latest", return_value=(
     m.healthy()
     m.main(["database", "local"])
     assert m.config()["ConnectionStrings"]["MealPlanner"] == m.LOCAL
+    exercise_codex()
 
     m.main(["update", "--reboot"])
     assert not reboots

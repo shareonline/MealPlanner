@@ -45,10 +45,10 @@ export function aiForm(c:Connection, provider:string, tr:Translate, change:(valu
     <button type="button" @click=${test}>${tr("Test den gemte forbindelse","Test saved connection")}</button></form>
     <h3>${tr("Lokal Codex- eller Claude-agent","Local Codex or Claude agent")}</h3>
     <p>${c.workerOnline ? tr("Agenten er tilsluttet.","The agent is online.") : tr("Ingen agent har meldt sig de seneste 20 sekunder.","No agent has connected in the last 20 seconds.")}</p>
-    <p>${tr("På computeren med Codex eller Claude skal du starte MealPlanner-agenten. Vælg derefter Lokal agent som opskriftskilde.","Start the MealPlanner worker on the computer running Codex or Claude, then select the local agent as your recipe source.")}</p>
+    <p>${tr("Vil du køre Codex i MealPlanner-containeren? Åbn containerens terminal og kør","To run Codex in the MealPlanner container, open its terminal and run")} <code>mealplanner codex setup</code>. ${tr("Vælg derefter Lokal Codex eller Claude som opskriftskilde. Du kan også starte agenten på din egen computer med vejledningen nedenfor.","Then select local Codex or Claude as your recipe source. To run the worker on your own computer, follow the instructions below.")}</p>
     <form class="member-form" @submit=${(e:SubmitEvent)=>pair(formValues(e).name)}><label>${tr("Agentens navn","Worker name")}
       <input name="name" required maxlength="120" placeholder="Køkken-PC"></label><button>${tr("Opret agentnøgle","Create worker key")}</button></form>
-    <a target="_blank" rel="noopener" href="https://github.com/shareonline/MealPlanner/blob/v1.4.0/agents/README.md">${tr("Åbn agentvejledningen","Open worker instructions")}</a></section>`;
+    <a target="_blank" rel="noopener" href="https://github.com/shareonline/MealPlanner/blob/v1.5.0/agents/README.md">${tr("Åbn agentvejledningen","Open worker instructions")}</a></section>`;
 }
 
 export function householdForm(s:Household, tr:Translate, locale:string, save:(body:unknown)=>void) {

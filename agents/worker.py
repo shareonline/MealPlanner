@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -41,10 +42,16 @@ def main():
     if not executable:
         parser.error(f"Install {args.agent} and sign in first.")
     api = MealPlanner()
+    notify_socket = os.environ.pop("NOTIFY_SOCKET", None)
     print(f"Waiting for MealPlanner weeks using {args.agent}.", flush=True)
     while True:
         try:
             job = api.call("POST", "local-agent/claim")
+            if notify_socket:
+                address = "\0" + notify_socket[1:] if notify_socket.startswith("@") else notify_socket
+                with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+                    sock.sendto(b"READY=1", address)
+                notify_socket = None
             if job:
                 path = "local-agent/" + str(UUID(job["id"]))
                 try:
