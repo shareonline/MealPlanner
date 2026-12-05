@@ -26,6 +26,7 @@ public sealed class ApiFixture : IAsyncLifetime
     public HttpClient Admin { get; private set; } = null!;
     public HttpClient Reader { get; private set; } = null!;
     public HttpClient Anonymous { get; private set; } = null!;
+    internal PhotoCatalogueFixture Sources { get; } = new();
     public MealPlanner.WebApi.Hosting.LocalKitchenAgent Agent => factory!.Services.GetRequiredService<MealPlanner.WebApi.Hosting.LocalKitchenAgent>();
 
     public async ValueTask InitializeAsync()
@@ -39,7 +40,7 @@ public sealed class ApiFixture : IAsyncLifetime
         }
         await AdminSqlAsync($"CREATE DATABASE {database}");
         var connection = new NpgsqlConnectionStringBuilder(server) { Database = database }.ToString();
-        factory = new TestFactory(connection, adminToken, readToken);
+        factory = new TestFactory(connection, adminToken, readToken, Sources);
         Admin = factory.CreateClient();
         Admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
         Reader = factory.CreateClient();
@@ -89,7 +90,7 @@ public sealed class ApiFixture : IAsyncLifetime
         await command.ExecuteNonQueryAsync();
     }
 
-    private sealed class TestFactory(string connection, string admin, string reader) : WebApplicationFactory<Program>
+    private sealed class TestFactory(string connection, string admin, string reader, PhotoCatalogueFixture sources) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -100,7 +101,7 @@ public sealed class ApiFixture : IAsyncLifetime
             builder.ConfigureServices(services =>
             {
                 services.AddSingleton<TimeProvider>(new FridayInCopenhagen());
-                services.AddHttpClient<MealPlanner.Infrastructure.Recipes.FoodHeroCatalog>().ConfigurePrimaryHttpMessageHandler(() => new PhotoCatalogueFixture());
+                services.AddHttpClient<MealPlanner.Infrastructure.Recipes.FoodHeroCatalog>().ConfigurePrimaryHttpMessageHandler(() => sources);
                 services.AddDataProtection().AddKeyManagementOptions(o => o.XmlRepository = new TestKeys());
             });
             builder.ConfigureLogging(logging => logging.ClearProviders().AddConsole().AddFilter("Microsoft", LogLevel.Critical));

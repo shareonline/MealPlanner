@@ -185,16 +185,18 @@ class WeekView(HomeAssistantView):
             else:
                 source = body.get("source")
                 language = "en" if str(body.get("language", "")).startswith("en") else "da"
+                photo_option = {"withPhotos": "false"} if body.get("withPhotos") is False else {}
                 if source in ("library", "provider", "local", "auto"):
                     try:
                         await client.request("POST", f"weeks/{start}/generate",
-                                             params={"source": source, "language": language}, timeout=560)
+                                             params={"source": source, "language": language, **photo_option}, timeout=560)
                     except RequestRejected as err:
                         if err.status != 409 or body.get("expected") != [] or "overlap" not in str(err).lower():
                             raise
                         # The visible week can be empty within a longer published plan.
                         await client.request("POST", f"weeks/{start}/edit",
-                                             body={"action":"week", "expected":[], "source":source, "language":language}, timeout=560)
+                                             body={"action":"week", "expected":[], "source":source, "language":language,
+                                                   "withPhotos":body.get("withPhotos") is not False}, timeout=560)
                 else:
                     raise ValueError
                 await coordinator.async_refresh()
@@ -206,6 +208,8 @@ class WeekView(HomeAssistantView):
         except Missing:
             return web.json_response({"code": "missing_recipe" if action == "recipe" else "update_api"}, status=404)
         except RequestRejected as err:
+            if err.target == "photo_source" and action in ("edit", "generate"):
+                return web.json_response({"code":"photo_source"}, status=err.status)
             if action == "codex-test" or (action == "connection-test" and err.target == "codex"):
                 code = {409: "codex_busy", 502: "codex_failed", 503: "codex_offline", 504: "codex_timeout"}.get(err.status)
                 if code:

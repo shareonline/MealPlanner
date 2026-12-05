@@ -210,6 +210,8 @@ test("empty sidebar week, percentages, generation and combined ingredients on mo
         if (path.includes("/generate")) {
           if (!window.canGenerate) return Response.json({code:"manage_key"}, {status:403});
           window.generation = {path, ...JSON.parse(opts.body)};
+          if (window.generation.source==="provider" && window.generation.withPhotos!==false)
+            return Response.json({code:"photo_source"},{status:503});
           if (window.generation.source==="library") panel.hass = {...home, states:{[entity]:full}};
           return Response.json({});
         }
@@ -232,8 +234,11 @@ test("empty sidebar week, percentages, generation and combined ingredients on mo
     await page.getByRole("alert").getByText(/administratornøgle/).waitFor();
     await page.evaluate(() => {window.canGenerate = true;});
     await page.getByRole("button",{name:"Generér uge med AI"}).click();
+    await page.getByRole("alert").filter({hasText:"Din madplan er uændret"}).waitFor();
+    await page.getByRole("button",{name:"Fortsæt med AI uden billeder"}).click();
     await page.getByText("Ugeplanen er udgivet.").waitFor();
     assert.equal(await page.evaluate(()=>window.generation.source),"provider");
+    assert.equal(await page.evaluate(()=>window.generation.withPhotos),false);
     assert.equal(await page.getByLabel("Opskriftskilde").inputValue(),"library");
     await page.getByRole("button",{name:"Generér uge",exact:true}).click();
     await page.getByText("Ugeplanen er udgivet.").waitFor();

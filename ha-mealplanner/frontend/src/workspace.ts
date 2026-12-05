@@ -41,6 +41,7 @@ class MealPlannerWorkspace extends LitElement {
   private preferredAi = "provider";
   private generating = false;
   private needsKey = false;
+  private photoFallback?: (library:boolean)=>void;
   private term = "";
   private results?: FoundRecipe[];
   private recipe?: LibraryRecipe;
@@ -162,7 +163,7 @@ class MealPlannerWorkspace extends LitElement {
     if (!response.ok) {
       this.needsKey = data.code === "manage_key";
       if (data.code === "codex_offline" && this.connection) this.connection = {...this.connection,containerOnline:false};
-      throw new Error(data.code ? label(this.t, data.code) : data.message || this.t.unreachable);
+      throw new Error(data.code ? label(this.t, data.code) : data.message || this.t.unreachable, {cause:data.code});
     }
     return data as T;
   }
@@ -170,7 +171,7 @@ class MealPlannerWorkspace extends LitElement {
   private async perform(task:(id:number)=>Promise<void>) {
     if (this.busy) return;
     const id = ++this.run;
-    this.busy = true; this.error = false; this.needsKey = false; this.message = "";
+    this.busy = true; this.error = false; this.needsKey = false; this.message = ""; this.photoFallback = undefined;
     try { await task(id); }
     catch (e) { if (id === this.run) {this.error = true; this.message = e instanceof Error ? e.message : this.t.unreachable;} }
     finally { if (id === this.run) {this.busy = false; this.generating = false;} }
@@ -246,16 +247,7 @@ class MealPlannerWorkspace extends LitElement {
     }
     this.generating = true;
     this.section = undefined;
-    void this.perform(async id => {
-      await this.api("generate", {source, language:this.hass.language,expected:[]});
-      if (id !== this.run) return;
-      if (this.selectedStart) {
-        const week = await this.loadCalendar();
-        if (id !== this.run) return;
-        this.selectedWeek = week;
-      }
-      this.message = this.t.generated;
-    });
+    this.submitPlan("generate", {source,language:this.hass.language,expected:[]});
   }
   private editWeek(action:"swap"|"day"|"week", target?:string, source=this.source) {
     const data = this.selectedStart ? this.selectedWeek : this.week;
@@ -263,15 +255,27 @@ class MealPlannerWorkspace extends LitElement {
     const date = this.day;
     const expected = data.meals.map(slot);
     this.day = undefined; this.section = undefined;
+    this.submitPlan("edit", {action,date,target,expected,source,language:this.hass.language});
+  }
+  private submitPlan(route:"edit"|"generate", body:Record<string,unknown>) {
+    const start=this.start;
     void this.perform(async id => {
-      await this.api("edit",{action,date,target,expected,source,language:this.hass.language});
+      try { await this.api(route,body,{start}); }
+      catch (e) {
+        if (id===this.run && e instanceof Error && e.cause==="photo_source" && body.source!=="library" && body.withPhotos!==false) {
+          this.photoFallback=library=>{
+            if (start===this.start) this.submitPlan(route,{...body,source:library?"library":body.source,withPhotos:false});
+          };
+        }
+        throw e;
+      }
       if (id !== this.run) return;
       if (this.selectedStart) {
         const week = await this.loadCalendar();
         if (id !== this.run) return;
         this.selectedWeek = week;
       }
-      this.message = this.tr("Ugeplanen er opdateret.","Week updated.");
+      this.message = route==="generate"?this.t.generated:this.tr("Ugeplanen er opdateret.","Week updated.");
     });
   }
   private chooseCopyDate(e:CustomEvent<Meal>) {
@@ -419,7 +423,10 @@ class MealPlannerWorkspace extends LitElement {
   private feedback() {
     return this.busy || this.message ? html`<p role=${this.error ? "alert" : "status"}>
       ${this.busy ? (this.testing ? this.tr("Venter på svar fra forbindelsen…","Waiting for the connection to respond…") : this.generating ? this.t.planning : this.t.working) : this.message}
-      ${this.error && this.needsKey ? html`<a href="/config/integrations/integration/mealplanner">${this.t.integration}</a>` : nothing}</p>` : nothing;
+      ${this.error && this.needsKey ? html`<a href="/config/integrations/integration/mealplanner">${this.t.integration}</a>` : nothing}</p>
+      ${this.error && this.photoFallback ? html`<div class="actions">
+        <button @click=${()=>this.photoFallback?.(true)}>${this.tr("Brug biblioteket uden AI","Use library without AI")}</button>
+        <button @click=${()=>this.photoFallback?.(false)}>${this.tr("Fortsæt med AI uden billeder","Continue with AI without photos")}</button></div>`:nothing}` : nothing;
   }
   private ingredientList(items:Ingredient[]) {
     return html`<ul>${items.map(i => html`<li><span>${i.name}</span><span>${i.quantity === null ? "" : number(i.quantity,this.hass.language,2)} ${label(this.t,i.unit)}</span></li>`)}</ul>`;

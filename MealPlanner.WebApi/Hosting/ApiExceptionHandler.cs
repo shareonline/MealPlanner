@@ -24,7 +24,9 @@ public sealed class ApiExceptionHandler(IProblemDetailsService problems) : IExce
             _ => (500, "An unexpected error occurred.")
         };
         context.Response.StatusCode = problem.Item1;
+        var details = new ProblemDetails { Status = problem.Item1, Title = problem.Item2 };
+        if (error is PlannerException {Target: {} target}) details.Extensions["target"] = target;
         return await problems.TryWriteAsync(new ProblemDetailsContext { HttpContext = context,
-            ProblemDetails = new ProblemDetails { Status = problem.Item1, Title = problem.Item2 } });
+            ProblemDetails = details });
     }
 }

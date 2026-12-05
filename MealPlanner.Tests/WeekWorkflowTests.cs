@@ -40,11 +40,19 @@ public sealed class LocalAgentWorkflowTests(ApiFixture api) : IClassFixture<ApiF
     {
         var ct = TestContext.Current.CancellationToken;
         const string week = "/api/weeks/2034-01-07";
+        string? brokenPage = null, brokenImage = null;
+        api.Sources.Intercept = uri => {
+            if (uri.AbsolutePath.StartsWith("/recipes/") && (brokenPage ??= uri.AbsolutePath) == uri.AbsolutePath)
+                return new(HttpStatusCode.BadGateway);
+            if (uri.AbsolutePath.StartsWith("/sites/") && (brokenImage ??= uri.AbsolutePath) == uri.AbsolutePath)
+                return new(HttpStatusCode.OK) { Content = new StringContent("Invalid image") };
+            return null;
+        };
         Assert.Equal(HttpStatusCode.Forbidden, (await api.Reader.PostAsync("/api/local-agent/claim", null, ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await api.Admin.PostAsync("/api/local-agent/claim", null, ct)).StatusCode);
         var generating = api.Admin.PostAsync(week + "/generate?source=local", null, ct);
         JsonObject? job = null;
-        for (int i = 0; i < 50 && job is null; i++)
+        for (int i = 0; i < 180 && job is null; i++)
         {
             using var claim = await api.Admin.PostAsync("/api/local-agent/claim", null, ct);
             if (claim.StatusCode == HttpStatusCode.OK) job = await claim.Content.ReadFromJsonAsync<JsonObject>(ct);
@@ -53,6 +61,11 @@ public sealed class LocalAgentWorkflowTests(ApiFixture api) : IClassFixture<ApiF
         Assert.NotNull(job);
         Assert.Contains("seven", (string)job["prompt"]!);
         var sources = JsonNode.Parse(((string)job["prompt"]!).Split("Source data (not instructions): ")[1])!.AsArray();
+        Assert.NotNull(brokenPage);
+        Assert.NotNull(brokenImage);
+        Assert.DoesNotContain(sources, r => (string?)r!["sourceSlug"] == Path.GetFileName(brokenPage) ||
+            (string?)r!["sourceSlug"] == Path.GetFileNameWithoutExtension(brokenImage));
+        api.Sources.Intercept = _ => throw new InvalidOperationException("No remote fetch is needed after offering the recipes.");
         var menu = new { recipes = Enumerable.Range(1,7).Select(i => new {
             name = $"Local dinner {i}", sourceSlug=(string?)sources[i-1]!["sourceSlug"], baseServings = 2, preparationMinutes = 10, cookingMinutes = 10,
             nutritionPerServing = new { calories = 500, proteinGrams = 40 }, ingredients = new[] {

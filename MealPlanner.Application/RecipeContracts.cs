@@ -64,8 +64,9 @@ public sealed class WeekRecipes
 }
 public sealed record Feedback(bool Favorite, [Range(1, 5)] int? Rating, bool? IsStandard = null);
 public sealed record Page<T>(IReadOnlyList<T> Items, int PageNumber, int PageSize, int TotalCount);
-public sealed class PlannerException(int status, string message) : Exception(message)
+public sealed class PlannerException(int status, string message, string? target = null) : Exception(message)
 {
+    public string? Target { get; } = target;
     public int Status { get; } = status;
     public static PlannerException Missing(string resource) => new(404, $"{resource} was not found.");
     public static PlannerException Conflict(string detail) => new(409, detail);

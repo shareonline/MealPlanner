@@ -25,6 +25,9 @@ builder.Services.AddScoped<ExampleWeekImporter>();
 builder.Services.AddScoped<RecipeImageService>();
 builder.Services.AddScoped<IllustratedRecipeService>();
 builder.Services.AddMemoryCache();
+builder.Services.AddSingleton(sp => new PhotoRecipeCache(
+    Environment.GetEnvironmentVariable("STATE_DIRECTORY") is {Length: > 0} state ? Path.Combine(state, "foodhero-cache") : null,
+    sp.GetRequiredService<ILogger<PhotoRecipeCache>>()));
 builder.Services.AddHttpClient<FoodHeroCatalog>(client => {
     client.BaseAddress = new Uri("https://foodhero.org/");
     client.Timeout = TimeSpan.FromSeconds(12);

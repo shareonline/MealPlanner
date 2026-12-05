@@ -10,6 +10,8 @@ Brug pilene over madplanen til at bladre en uge tilbage eller frem. Klik på **u
 
 **Generér uge** bruger den valgte opskriftskilde. Sidepanelet åbner med **Opskriftsbibliotek**. **Generér uge med AI** husker den senest valgte AI-kilde i browseren og bruger din gemte AI-forbindelse som udgangspunkt. Begge knapper beder om bekræftelse, før de erstatter en udfyldt uge.
 
+Ved AI-generering med billeder kontrollerer API'et opskriftssider og fotos, før menuen sendes til AI. Enkelte fejl springes over. Containeren gemmer kontrollerede kandidater lokalt i op til syv dage. Hvis der stadig mangler brugbare opskrifter til ugen, kan du fortsætte med AI uden billeder eller bruge biblioteket uden AI. Valget gælder kun den aktuelle handling.
+
 ## Install
 
 For Proxmox, use the [MealPlanner LXC installer](../deploy/proxmox/README.md) to deploy the API. Run `mealplanner pair` in the container for the address and read key requested during integration setup.

@@ -6,9 +6,11 @@ namespace MealPlanner.Tests;
 
 internal sealed class PhotoCatalogueFixture : HttpMessageHandler
 {
+    public Func<Uri, HttpResponseMessage?>? Intercept { get; set; }
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
     {
         var uri = request.RequestUri!;
+        if (Intercept?.Invoke(uri) is {} response) return Task.FromResult(response);
         var slugs = new[] { "chicken", "pork", "beef", "fish", "lentil" }.SelectMany(group =>
             Enumerable.Range(1, 10).Select(n => $"{group}-stew-{n}"));
         HttpContent body;

@@ -62,7 +62,10 @@ public sealed class RecipesController(RecipeService recipes, AiKitchen ai, Setti
         {
             var slug = await ai.FindRecipeSourceAsync(prompt.Description, available.ToArray(), ct);
             available.Remove(slug);
-            if (await catalog.ReadAsync(slug, ct) is not { } source) continue;
+            PhotoRecipe? source;
+            try { source = await catalog.ReadAsync(slug, ct); }
+            catch (PlannerException ex) when (ex.Target == "photo_source" && attempt == 0) { continue; }
+            if (source is null) continue;
             var result = await ai.SuggestRecipeAsync(prompt.Description + exclusions + FoodHeroCatalog.Instructions([source]), household, ct);
             if (!TryValidateModel(result)) throw new PlannerException(502, "AI returnerede en ufuldstændig opskrift.");
             try { return await library.SaveAsync(result, [source], ct); }
