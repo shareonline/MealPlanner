@@ -54,7 +54,8 @@ ip link show dev "$bridge" >/dev/null || fail "Bridge $bridge does not exist."
 [[ -z $vlan || ( $vlan =~ ^[1-9][0-9]{0,3}$ && $vlan -le 4094 ) ]] || fail 'VLAN must be 1–4094.'
 [[ $address == dhcp || $address =~ ^[0-9.]+/[0-9]{1,2}$ ]] || fail 'Enter an IPv4 CIDR or dhcp.'
 [[ -z $gateway || $gateway =~ ^[0-9.]+$ ]] || fail 'Enter an IPv4 gateway.'
-grep -Fxq "$diskstore" <<< "$rootstores" && grep -Fxq "$tplstore" <<< "$tplstores" || fail 'Storage is unavailable.'
+grep -Fxq "$diskstore" <<< "$rootstores" || fail 'Disk storage is unavailable.'
+grep -Fxq "$tplstore" <<< "$tplstores" || fail 'Template storage is unavailable.'
 net="name=eth0,bridge=$bridge,ip=$address${gateway:+,gw=$gateway}${vlan:+,tag=$vlan}"
 pveam update
 template=$(pveam available --section system | awk '$2 ~ /^debian-13-standard_.*_amd64.tar.(zst|xz|gz)$/ {print $2}' | sort -V | tail -n1)
