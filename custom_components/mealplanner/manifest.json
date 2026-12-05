@@ -1,6 +1,7 @@
 {
   "domain": "mealplanner",
   "name": "MealPlanner",
+  "categories": ["productivity_information.calendars_todos"],
   "codeowners": [
     "@shareonline"
   ],
