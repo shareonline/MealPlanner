@@ -21,6 +21,12 @@ MOCK
 chmod +x "$MOCK_DIR/command"
 for prog in pct pveam pvesh pvesm ip; do ln -s command "$MOCK_DIR/$prog"; done
 export PATH="$MOCK_DIR:$PATH"
+if printf '\004' | timeout 10s script -qefc 'bash deploy/proxmox/create-lxc.sh' /dev/null; then
+  echo 'End-of-input unexpectedly selected an installation.' >&2
+  exit 1
+else
+  [[ $? == 1 && ! -e "$MOCK_DIR/calls" ]]
+fi
 printf '\n' | script -qefc 'bash deploy/proxmox/create-lxc.sh' /dev/null
 grep -Fq 'create 120 local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst --hostname mealplanner --unprivileged 1 --onboot 1' "$MOCK_DIR/calls"
 grep -Fq 'python3 /root/mealplanner-admin.py install local' "$MOCK_DIR/calls"

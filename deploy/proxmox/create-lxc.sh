@@ -5,7 +5,7 @@ set -Eeuo pipefail
 fail() { printf 'MealPlanner: %s\n' "$*" >&2; exit 1; }
 prompt() {
   local answer
-  read -r -p "$1 [$2]: " answer
+  read -r -p "$1 [$2]: " answer || fail 'Installation cancelled.'
   printf '%s' "${answer:-$2}"
 }
 storage() {
