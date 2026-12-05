@@ -59,6 +59,19 @@ public sealed class ApiWorkflowTests(ApiFixture api) : IClassFixture<ApiFixture>
         var planPath = $"/api/mealplans/{plan["id"]}";
         var revision = await JsonAsync(await api.Admin.PutAsJsonAsync($"{path}?version={recipe["version"]}", Recipe("New potatoes", 1), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(2, (int)revision["recipe"]!["revision"]!);
+        var ct = TestContext.Current.CancellationToken;
+        const string copyPath = "/api/weeks/2030-01-12/edit";
+        var copy = new {action="copy", date="2030-01-18", expected=Array.Empty<object>(),
+            fromMeal=new {date="2030-01-05", type="Dinner", id=recipe["id"], revision=1, servings=3}};
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.Reader.PostAsJsonAsync(copyPath, copy, ct)).StatusCode);
+        await JsonAsync(await api.Admin.PostAsJsonAsync(copyPath, copy, ct));
+        Assert.Equal(HttpStatusCode.Conflict, (await api.Admin.PostAsJsonAsync(copyPath, copy, ct)).StatusCode);
+        var copied = await JsonAsync(await api.Reader.GetAsync("/api/mealplans/current?date=2030-01-18", ct));
+        var copiedMeal = Assert.Single(copied["meals"]!.AsArray());
+        Assert.Equal("Original potatoes", (string?)copiedMeal!["recipe"]!["name"]);
+        Assert.Equal("2030-01-18", (string?)copiedMeal["date"]);
+        Assert.Equal(3, (int)copiedMeal["servings"]!);
+        Assert.Equal(HttpStatusCode.NoContent, (await api.Admin.DeleteAsync($"/api/mealplans/{copied["id"]}?version={copied["version"]}", ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,
             (await api.Admin.PutAsJsonAsync($"{path}?version={recipe["version"]}", Recipe("Stale potatoes"), cancellationToken: TestContext.Current.CancellationToken)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,

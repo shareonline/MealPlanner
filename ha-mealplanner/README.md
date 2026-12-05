@@ -6,6 +6,10 @@ A HACS integration and a bundled Lovelace card for the MealPlanner .NET API. The
 
 Brug pilene over madplanen til at bladre en uge tilbage eller frem. Klik på **uge og år** for at gå direkte til et ISO-ugenummer, eller vælg **Denne uge** for at komme tilbage. Ugenummeret følger madplanens første dag, også når husstandens uge starter på en anden dag end mandag.
 
+Åbn en ret i en tidligere uge, og vælg **Sæt på madplanen**. Vælg en dag i denne eller næste uge. Hvis måltidet er optaget, viser panelet retten og lader dig vælge **Erstat retten**. Kopien bruger den gemte opskriftsversion og det oprindelige antal portioner uden AI-kald.
+
+**Generér uge** bruger den valgte opskriftskilde. Sidepanelet åbner med **Opskriftsbibliotek**. **Generér uge med AI** husker den senest valgte AI-kilde i browseren og bruger din gemte AI-forbindelse som udgangspunkt. Begge knapper beder om bekræftelse, før de erstatter en udfyldt uge.
+
 ## Install
 
 For Proxmox, use the [MealPlanner LXC installer](../deploy/proxmox/README.md) to deploy the API. Run `mealplanner pair` in the container for the address and read key requested during integration setup.

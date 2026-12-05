@@ -7,7 +7,7 @@ import {addDays, isoWeek, planningWeek, label, number, prettyDate, words} from "
 import {aiForm, householdForm, usersForm} from "./kitchen-forms";
 import type {Connection, Household, Member, Membership} from "./kitchen-forms";
 import {managementView} from "./management";
-import type {Hass, Week} from "./model";
+import type {Hass, Meal, Week} from "./model";
 
 interface Ingredient {name:string; quantity:number|null; unit:string}
 interface FoundRecipe {id:string; name:string; revision:number}
@@ -15,11 +15,15 @@ interface LibraryRecipe {name:string; servings:number; ingredients:Ingredient[];
 interface TestRecipe {name:string; baseServings:number; ingredients:Ingredient[]; steps:string[]}
 type Section = "settings" | "ingredients" | "search" | "connection" | "household" | "members" | "manage";
 
+function slot(m:Meal) {
+  return {date:m.date,type:m.type,id:m.id,revision:m.revision,servings:m.servings,leftoverFrom:m.leftover_from};
+}
+
 class MealPlannerWorkspace extends LitElement {
   static properties = {hass:{attribute:false}, entity:{attribute:false}, heading:{attribute:false},
     selectedStart:{state:true}, selectedWeek:{state:true}, pickingWeek:{state:true}, section:{state:true}, busy:{state:true},
     message:{state:true}, error:{state:true}, items:{state:true}, weights:{state:true}, source:{state:true},
-    rights:{state:true}, day:{state:true}, provider:{state:true}, connectionDirty:{state:true}};
+    rights:{state:true}, day:{state:true}, copyChoice:{state:true}, copyDate:{state:true}, provider:{state:true}, connectionDirty:{state:true}};
   hass!: Hass;
   entity!: string;
   heading?: string;
@@ -34,6 +38,7 @@ class MealPlannerWorkspace extends LitElement {
   private weights?: number[];
   private version = "";
   private source = "library";
+  private preferredAi = "provider";
   private generating = false;
   private needsKey = false;
   private term = "";
@@ -43,6 +48,8 @@ class MealPlannerWorkspace extends LitElement {
   private rights = {plan:false,edit:false};
   private permissionsFor = "";
   private day?:string;
+  private copyChoice?:{meal:Meal;weeks:Week[]};
+  private copyDate="";
   private connection?:Connection;
   private connectionDirty = false;
   private testing?: "saved"|"container";
@@ -122,7 +129,8 @@ class MealPlannerWorkspace extends LitElement {
     this.toggleAttribute("dark", !!this.hass?.themes?.darkMode);
     if (changed.has("entity")) {
       const last = localStorage.getItem("mealplanner-source-" + this.entity);
-      this.source = last && ["library","local","provider","auto"].includes(last) ? last : "library";
+      this.source = "library";
+      this.preferredAi = last && ["local","provider","auto"].includes(last) ? last : "provider";
     }
     const old = changed.get("hass") as Hass | undefined;
     if (changed.has("entity") || (old && old.states[this.entity]?.attributes.start_date !== this.week?.start_date)) {
@@ -130,6 +138,7 @@ class MealPlannerWorkspace extends LitElement {
       this.testing = undefined; this.testRecipe = undefined; this.generating = false;
       this.selectedStart = undefined; this.selectedWeek = undefined; this.pickingWeek = false;
       this.day = undefined; this.section = undefined; this.message = ""; this.busy = false;
+      this.copyChoice = undefined;
     }
     if (this.start && !this.hass.user?.is_admin) {
       const key = this.entity + this.start + (this.hass.user?.id || "");
@@ -229,16 +238,16 @@ class MealPlannerWorkspace extends LitElement {
       }
     });
   }
-  private generate() {
+  private generate(source:string) {
     const data = this.selectedStart ? this.selectedWeek : this.week;
     if (data?.meals?.length) {
-      if (window.confirm(this.tr("Erstat aftensmaden på alle syv dage i den viste uge?","Replace dinner on all seven days of this week?"))) this.editWeek("week");
+      if (window.confirm(this.tr("Erstat aftensmaden på alle syv dage i den viste uge?","Replace dinner on all seven days of this week?"))) this.editWeek("week",undefined,source);
       return;
     }
     this.generating = true;
     this.section = undefined;
     void this.perform(async id => {
-      await this.api("generate", {source:this.source, language:this.hass.language,expected:[]});
+      await this.api("generate", {source, language:this.hass.language,expected:[]});
       if (id !== this.run) return;
       if (this.selectedStart) {
         const week = await this.loadCalendar();
@@ -248,14 +257,14 @@ class MealPlannerWorkspace extends LitElement {
       this.message = this.t.generated;
     });
   }
-  private editWeek(action:"swap"|"day"|"week", target?:string) {
+  private editWeek(action:"swap"|"day"|"week", target?:string, source=this.source) {
     const data = this.selectedStart ? this.selectedWeek : this.week;
     if (!data) return;
     const date = this.day;
-    const expected = data.meals.map(m => ({date:m.date,type:m.type,id:m.id,revision:m.revision,servings:m.servings,leftoverFrom:m.leftover_from}));
+    const expected = data.meals.map(slot);
     this.day = undefined; this.section = undefined;
     void this.perform(async id => {
-      await this.api("edit",{action,date,target,expected,source:this.source,language:this.hass.language});
+      await this.api("edit",{action,date,target,expected,source,language:this.hass.language});
       if (id !== this.run) return;
       if (this.selectedStart) {
         const week = await this.loadCalendar();
@@ -264,6 +273,48 @@ class MealPlannerWorkspace extends LitElement {
       }
       this.message = this.tr("Ugeplanen er opdateret.","Week updated.");
     });
+  }
+  private chooseCopyDate(e:CustomEvent<Meal>) {
+    const current=this.week;
+    if (!current || this.busy) return;
+    this.section=undefined;
+    void this.perform(async id=>{
+      const weeks=await Promise.all([current.start_date,addDays(current.start_date,7)].map(start=>this.api<Week>("calendar",undefined,{start})));
+      if (id!==this.run) return;
+      this.copyDate=current.today;
+      this.copyChoice={meal:e.detail,weeks};
+      await this.updateComplete;
+      this.shadowRoot?.querySelector<HTMLDialogElement>(".copy-dialog")?.showModal();
+    });
+  }
+  private copyMenu() {
+    if (!this.copyChoice) return nothing;
+    const {weeks,meal}=this.copyChoice;
+    const date=this.copyDate;
+    const target=weeks.find(w=>date>=w.start_date && date<=w.end_date);
+    const existing=target?.meals.find(m=>m.date===date && m.type===meal.type);
+    const name=(d:string)=>prettyDate(d,this.hass.language,{weekday:"long",day:"numeric",month:"short"});
+    return html`<dialog class="copy-dialog" aria-labelledby="copy-title" @close=${()=>{this.copyChoice=undefined;}}>
+      <h3 id="copy-title">${meal.name}</h3>
+      <p>${label(this.t,meal.type)} · ${meal.servings} ${this.t.servings}</p>
+      <form @submit=${(e:SubmitEvent)=>{
+        e.preventDefault();
+        if (!target || this.busy) return;
+        this.copyChoice=undefined;
+        void this.perform(async id=>{
+          await this.api("edit",{action:"copy",date,fromMeal:slot(meal),expected:target.meals.map(slot)},{start:target.start_date});
+          if (id===this.run) this.message=this.tr("På madplanen","Added to meal plan")+" · "+name(date)+" · "+meal.name;
+        });
+      }}>
+        <label>${this.tr("Vælg dag","Choose day")}<select @change=${(e:Event)=>{this.copyDate=(e.target as HTMLSelectElement).value;}}>
+          ${weeks.map((w,index)=>html`<optgroup label=${index===0?this.t.current:this.t.next}>
+            ${Array.from({length:7},(_,i)=>addDays(w.start_date,i)).map(d=>html`<option value=${d} ?selected=${d===date}>${name(d)}</option>`)}
+          </optgroup>`)}
+        </select></label>
+        ${existing?html`<p>${this.tr("Planlagt på dagen","Currently planned")} · ${existing.name}</p>`:nothing}
+        <button class="primary" ?disabled=${!target}>${existing?this.tr("Erstat retten","Replace meal"):this.tr("Tilføj retten","Add meal")}</button>
+        <button type="button" @click=${()=>{this.copyChoice=undefined;}}>${this.tr("Annuller","Cancel")}</button>
+      </form></dialog>`;
   }
   private async openDay(e: CustomEvent<string>) {
     if (this.busy) return;
@@ -332,7 +383,10 @@ class MealPlannerWorkspace extends LitElement {
   }
   private setSource(value:string) {
     this.source=value;
-    localStorage.setItem("mealplanner-source-" + this.entity,value);
+    if (value!=="library") {
+      this.preferredAi=value;
+      localStorage.setItem("mealplanner-source-" + this.entity,value);
+    }
   }
   private testConnection(containerOnly:boolean) {
     void this.perform(async id => {
@@ -388,12 +442,14 @@ class MealPlannerWorkspace extends LitElement {
     const home = this.selectedStart && data ? Object.assign(Object.create(this.hass), {states:{...this.hass.states,
       [this.entity]:{state:String(data.meals.length),attributes:data}}}) : this.hass;
     const t = this.t, admin = !!this.hass.user?.is_admin, plan=admin || this.rights.plan, edit=admin || this.rights.edit;
+    const copyMeals=plan && !!this.week?.start_date && this.start<this.week.start_date;
     return html`${this.navigation()}
       ${this.start ? html`<div class="controls">
         ${plan && data ? html`<div class="generate"><label>${t.source}<select .value=${this.source} ?disabled=${this.busy}
           @change=${(e:Event) => this.setSource((e.target as HTMLSelectElement).value)}>
           <option value="library" ?selected=${this.source==="library"}>${t.library}</option><option value="local" ?selected=${this.source==="local"}>${t.agent}</option><option value="provider" ?selected=${this.source==="provider"}>${t.provider}</option><option value="auto" ?selected=${this.source==="auto"}>${t.auto}</option>
-        </select></label><button class="primary" ?disabled=${this.busy} @click=${this.generate}>${data.meals?.length ? this.tr("Generér ugen igen","Regenerate week") : t.generate}</button></div>` : nothing}
+        </select></label><button class="primary" ?disabled=${this.busy} @click=${()=>this.generate(this.source)}>${data.meals?.length ? this.tr("Generér ugen igen","Regenerate week") : t.generate}</button>
+        <button ?disabled=${this.busy} @click=${()=>this.generate(this.preferredAi)}>${this.tr("Generér uge med AI","Generate week with AI")}</button></div>` : nothing}
         <div class="tools">
         <button ?disabled=${this.busy} aria-pressed=${this.section === "ingredients"} @click=${() => this.open("ingredients")}><ha-icon aria-hidden="true" icon="mdi:basket-outline"></ha-icon>${t.ingredients}</button>
         ${plan ? html`<button ?disabled=${this.busy} aria-pressed=${this.section === "search"} @click=${() => this.open("search")}><ha-icon aria-hidden="true" icon="mdi:magnify"></ha-icon>${t.search}</button>` : nothing}
@@ -421,9 +477,9 @@ class MealPlannerWorkspace extends LitElement {
       ${this.section==="connection" && this.connection ? nothing : this.feedback()}
       ${this.selectedStart && !data && !this.busy ? html`<button @click=${()=>this.selectWeek(this.start)}>${t.retry}</button>`:nothing}</div>` : nothing}
       ${!this.selectedStart || data ? staticHtml`<${calendarTag}
-        @edit-day=${this.openDay} .cardConfig=${guard([this.entity,this.heading,plan], () => ({entity:this.entity,title:this.heading,calendar:true,edit_days:plan}))}
+        @edit-day=${this.openDay} @copy-meal=${this.chooseCopyDate} .cardConfig=${guard([this.entity,this.heading,plan,copyMeals], () => ({entity:this.entity,title:this.heading,calendar:true,edit_days:plan,copy_meals:copyMeals}))}
         .hass=${home}></${calendarTag}>` : nothing}
-      ${this.day && data ? this.dayMenu(data) : nothing}`;
+      ${this.day && data ? this.dayMenu(data) : nothing}${this.copyMenu()}`;
   }
 }
 

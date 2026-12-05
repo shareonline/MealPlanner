@@ -9,7 +9,7 @@ namespace MealPlanner.Infrastructure.Planning;
 
 public sealed record CalendarSlot(DateOnly Date, MealType Type, Guid Id, int Revision, int Servings, DateOnly? LeftoverFrom);
 public sealed record WeekEdit(string Action, [MaxLength(28)] CalendarSlot[] Expected, DateOnly? Date = null, DateOnly? Target = null,
-    string Source = "library", string Language = "da", bool WithPhotos = true);
+    string Source = "library", string Language = "da", bool WithPhotos = true, CalendarSlot? FromMeal = null);
 
 public sealed class WeekEditing(PlannerDbContext db, PlanService plans)
 {
@@ -19,7 +19,8 @@ public sealed class WeekEditing(PlannerDbContext db, PlanService plans)
         if (start.DayNumber > DateOnly.MaxValue.DayNumber - 6) throw PlannerException.Invalid("Ugyldig uge.");
         var end = start.AddDays(6);
         bool Inside(DateOnly? date) => date >= start && date <= end;
-        if (edit.Action is not ("week" or "day" or "swap") || (edit.Action != "week" && !Inside(edit.Date)) ||
+        if (edit.Action is not ("week" or "day" or "swap" or "copy") || (edit.Action != "week" && !Inside(edit.Date)) ||
+            (edit.Action == "copy" && (edit.FromMeal == null || edit.FromMeal.Date >= start)) ||
             (edit.Action == "swap" && (!Inside(edit.Target) || edit.Target == edit.Date)))
             throw PlannerException.Invalid("Vælg en dato i den viste uge.");
 
@@ -35,7 +36,17 @@ public sealed class WeekEditing(PlannerDbContext db, PlanService plans)
         if (edit.Expected.Length != visible.Count || !visible.SetEquals(edit.Expected))
             throw PlannerException.Conflict("Ugen er ændret. Hent ugeplanen igen.");
         var updated = new Dictionary<(DateOnly, MealType), MealInput>(original);
-        if (edit.Action == "swap")
+        if (edit.Action == "copy")
+        {
+            var from = edit.FromMeal!;
+            var exists = await db.MealPlans.Where(p => p.Status == PlanStatus.Published).SelectMany(p => p.Meals)
+                .AnyAsync(m => m.Date == from.Date && m.MealType == from.Type && m.RecipeId == from.Id &&
+                    m.RecipeNumber == from.Revision && m.Servings == from.Servings && m.LeftoverFrom == from.LeftoverFrom, ct);
+            if (!exists) throw PlannerException.Conflict("Den tidligere ret er ændret. Åbn ugen igen.");
+            var date = edit.Date!.Value;
+            updated[(date, from.Type)] = new(date, from.Type, from.Id, from.Servings, from.Revision);
+        }
+        else if (edit.Action == "swap")
         {
             var a = edit.Date!.Value;
             var b = edit.Target!.Value;

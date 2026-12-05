@@ -161,6 +161,10 @@ export class MealPlannerCard extends LitElement {
       <div class="modal-head"><button class="close" autofocus aria-label=${t.close} @click=${this.closeDialog}>×</button></div>
       ${m.image ? this.photo(m,true) : nothing}<div class="dialog-copy"><div class="eyebrow">${prettyDate(m.date,this.locale,{weekday:"long",month:"short",day:"numeric"})}</div>
       <h2 id="recipe-title">${m.name}</h2>
+      ${this.config?.copy_meals ? html`<button class="action" @click=${()=>{
+        this.closeDialog();
+        this.dispatchEvent(new CustomEvent("copy-meal",{detail:m,bubbles:true,composed:true}));
+      }}>${this.locale==="en"?"Add to meal plan":"Sæt på madplanen"}</button>` : nothing}
       ${this.detail ? this.details(m,this.detail) : this.failed ? html`<p role="alert">${t.failed}</p><button class="action" @click=${() => this.openMeal(m)}>${t.retry}</button>`
         : html`<p role="status">${t.loading}</p>`}</div></dialog>`;
   }

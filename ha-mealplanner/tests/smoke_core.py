@@ -200,7 +200,18 @@ async def verify_empty_installation(hass, url, token, port):
                 assert response.status == 409
         history = (date.fromisoformat(week.attributes["start_date"]) - timedelta(days=14)).isoformat()
         historical_meal = (await call("GET", "calendar", start=history))["meals"][0]
-        await call("GET", "calendar")  # Another tab is viewing a different week.
+        original_week = (await call("GET", "calendar", start=history))["meals"]
+        for start in (week.attributes["start_date"], query["start"]):
+            before = (await call("GET", "calendar", start=start))["meals"]
+            target = next((m for m in before if m["id"] != historical_meal["id"]), before[0])
+            await call("POST", "edit", start=start, body={"action":"copy", "date":target["date"],
+                       "fromMeal":week_slots([historical_meal])[0], "expected":week_slots(before)})
+            after = (await call("GET", "calendar", start=start))["meals"]
+            copied = next(m for m in after if m["date"] == target["date"])
+            assert (copied["id"], copied["revision"]) == (historical_meal["id"], historical_meal["revision"])
+            assert [m for m in before if m["date"] != target["date"]] == [m for m in after if m["date"] != target["date"]]
+        assert original_week == (await call("GET", "calendar", start=history))["meals"]
+        calendar = await call("GET", "calendar")
         historical_path = f"{root}/{historical_meal['id']}/{historical_meal['revision']}/recipe"
         async with session.get(historical_path, params={"start": history}) as response:
             assert response.status == 200 and (await response.json())["steps"]

@@ -177,9 +177,9 @@ test("an already loaded sidebar and dashboard card cannot mask the new calendar"
       }}}};
       document.body.append(panel);
     }, panelName);
-    await page.getByRole("button", {name:"Generér uge"}).waitFor();
+    await page.getByRole("button", {name:"Generér uge",exact:true}).waitFor();
     await page.getByLabel("Sprog").selectOption("en");
-    await page.getByRole("button", {name:"Generate week"}).waitFor();
+    await page.getByRole("button", {name:"Generate week",exact:true}).waitFor();
     assert.equal(await page.getByRole("table").getByRole("row").count(), 7);
     assert.equal(await page.getByText("No meal planned", {exact:true}).count(), 7);
   } finally { await page.close(); }
@@ -210,7 +210,7 @@ test("empty sidebar week, percentages, generation and combined ingredients on mo
         if (path.includes("/generate")) {
           if (!window.canGenerate) return Response.json({code:"manage_key"}, {status:403});
           window.generation = {path, ...JSON.parse(opts.body)};
-          panel.hass = {...home, states:{[entity]:full}};
+          if (window.generation.source==="library") panel.hass = {...home, states:{[entity]:full}};
           return Response.json({});
         }
         if (path.includes("/calendar")) return Response.json({...empty, start_date:"2026-12-12", end_date:"2026-12-18"});
@@ -228,10 +228,14 @@ test("empty sidebar week, percentages, generation and combined ingredients on mo
     await page.getByLabel("Svin %").fill("10");
     await page.getByRole("button",{name:"Gem procenter"}).click();
     await page.getByText("Procenterne er gemt.").waitFor();
-    await page.getByRole("button",{name:"Generér uge"}).click();
+    await page.getByRole("button",{name:"Generér uge",exact:true}).click();
     await page.getByRole("alert").getByText(/administratornøgle/).waitFor();
     await page.evaluate(() => {window.canGenerate = true;});
-    await page.getByRole("button",{name:"Generér uge"}).click();
+    await page.getByRole("button",{name:"Generér uge med AI"}).click();
+    await page.getByText("Ugeplanen er udgivet.").waitFor();
+    assert.equal(await page.evaluate(()=>window.generation.source),"provider");
+    assert.equal(await page.getByLabel("Opskriftskilde").inputValue(),"library");
+    await page.getByRole("button",{name:"Generér uge",exact:true}).click();
     await page.getByText("Ugeplanen er udgivet.").waitFor();
     assert.deepEqual(await page.evaluate(() => window.generation), {path:"/api/mealplanner/sensor.household_week/week/generate?start=2026-12-05",source:"library",language:"da",expected:[]});
     await page.getByRole("button",{name:"Ingredienser",exact:true}).click();
@@ -260,11 +264,15 @@ test("browse past weeks, jump to ISO week 53 and open its scheduled recipe", asy
         const url=new URL(path,location.href);
         const start=url.searchParams.get("start");
         window.historyRequests.push([url.pathname.split("/").pop(),start]);
+        if(url.pathname.endsWith("/edit")){
+          window.copyWrite={start,...JSON.parse(opts.body)};
+          return Response.json({});
+        }
         if(url.pathname.endsWith("/calendar")){
           const end=new Date(start+"T12:00:00Z");
           end.setUTCDate(end.getUTCDate()+6);
           return Response.json({...current,start_date:start,end_date:end.toISOString().slice(0,10),
-            meals:start==="2021-01-02"?[{...current.meals[0],date:start,name:"Nytårsgryde"}]:[]});
+            meals:start==="2021-01-02"?[{...current.meals[0],date:start,name:"Nytårsgryde"}]:start===current.start_date?current.meals:[]});
         }
         if(url.pathname.endsWith("/ingredients"))return Response.json([{name:"Porre",quantity:1,unit:"Piece"}]);
         return window.home.fetchWithAuth(url.pathname,opts);
@@ -285,7 +293,16 @@ test("browse past weeks, jump to ISO week 53 and open its scheduled recipe", asy
     await page.getByRole("button",{name:"Gå til uge"}).click();
     await page.getByRole("button",{name:/Nytårsgryde/}).click();
     await page.getByRole("dialog").getByText("Cook and serve.").waitFor();
-    await page.keyboard.press("Escape");
+    await page.getByRole("button",{name:"Sæt på madplanen"}).click();
+    const picker=page.getByRole("dialog",{name:"Nytårsgryde"});
+    await picker.getByRole("button",{name:"Erstat retten"}).waitFor();
+    await picker.getByText(/Planlagt på dagen.*Svinemørbrad/).waitFor();
+    await picker.getByLabel("Vælg dag").selectOption("2026-12-17");
+    await picker.getByRole("button",{name:"Tilføj retten"}).click();
+    await page.getByRole("status").filter({hasText:"På madplanen"}).waitFor();
+    const copy=await page.evaluate(()=>window.copyWrite);
+    assert.deepEqual([copy.start,copy.action,copy.date,copy.fromMeal.date,copy.fromMeal.revision,copy.expected],
+      ["2026-12-12","copy","2026-12-17","2021-01-02",2,[]]);
     await page.getByRole("button",{name:"Ingredienser",exact:true}).click();
     await page.getByText("Porre").waitFor();
     for(const kind of ["recipe","image","ingredients"])
@@ -368,6 +385,12 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
     assert.equal(edits[1].date,"2026-12-06");
     assert.equal(edits[2].expected.length,2);
     assert.equal(edits[2].language,"da");
+    await page.getByLabel("Opskriftskilde").selectOption("local");
+    await page.getByLabel("Opskriftskilde").selectOption("library");
+    page.once("dialog", d=>d.accept());
+    await page.getByRole("button",{name:"Generér uge med AI"}).click();
+    await page.waitForFunction(()=>window.edits.length===4);
+    assert.equal(await page.evaluate(()=>window.edits[3].source),"local");
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   } finally {await page.close();}
 });
