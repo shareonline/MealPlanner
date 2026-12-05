@@ -2,13 +2,32 @@
 
 MealPlanner is a controller-based ASP.NET Core 11 API for a household recipe library, meal calendar and shopping list. Home Assistant and administration clients share the same REST contract. PostgreSQL stores the recipes, their revisions, images, household preferences and meal plans.
 
+## Install on Proxmox VE with local PostgreSQL
+
+Run this in a **root shell on your x86-64 Proxmox VE host**:
+
+```bash
+curl -fL --retry 3 https://raw.githubusercontent.com/shareonline/MealPlanner/main/deploy/proxmox/create-lxc.sh -o /root/create-mealplanner-lxc.sh &&
+  bash /root/create-mealplanner-lxc.sh
+```
+
+At **Installation [1]**, press **Enter** for **Simple**. This installs the API and PostgreSQL together in one unprivileged Debian 13 container using DHCP on `vmbr0`. Note the container ID printed during setup. If you already have a PostgreSQL server or need a different network bridge, choose **Advanced**. [Proxmox setup and maintenance guide](deploy/proxmox/README.md)
+
 ## Home Assistant
 
-On Proxmox VE, the [LXC setup helper](deploy/proxmox/README.md) creates a container with the API and PostgreSQL together. Advanced setup can use an existing PostgreSQL server. Run `mealplanner pair` inside the container to get the URL and read key for Home Assistant.
+Once installation finishes, run the following in the **same Proxmox host shell**. Replace `120` with your container ID:
 
-The Home Assistant integration and its Lovelace card are bundled together. Start the API and PostgreSQL using the instructions below, then [install MealPlanner through HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=shareonline&repository=MealPlanner&category=integration). After restarting Home Assistant, add **MealPlanner** under **Settings → Devices & services** and enter the API address and read token.
+```bash
+pct exec 120 -- /usr/local/sbin/mealplanner pair
+```
 
-The card shows today's dinner and the week's meals with photos, nutrition, and recipes. See the [dashboard and installation guide](ha-mealplanner/README.md) for card options and manual setup.
+Copy the **API URL** and **Home Assistant read key** from the output. The URL will look like `http://192.168.1.50:5080`.
+
+1. [Open MealPlanner in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=shareonline&repository=MealPlanner&category=integration), select **Download**, and restart Home Assistant.
+2. Go to **Settings → Devices & services → Add integration → MealPlanner**. Enter the API URL and read key from the pairing command.
+3. Refresh your browser, open your dashboard, and choose **Edit dashboard → Add card → MealPlanner**. Select the MealPlanner week sensor.
+
+The Lovelace card comes with the integration. Once you publish a meal plan, it shows the week's meals and highlights today's dinner. [Dashboard options and manual installation](ha-mealplanner/README.md)
 
 ## Run locally
 
