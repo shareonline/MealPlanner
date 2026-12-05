@@ -3,7 +3,7 @@ import {html as staticHtml} from "lit/static-html.js";
 import {calendarTag, workspaceName} from "./elements";
 import {guard} from "lit/directives/guard.js";
 import type {PropertyValues} from "lit";
-import {addDays, label, number, prettyDate, words} from "./model";
+import {addDays, isoWeek, planningWeek, label, number, prettyDate, words} from "./model";
 import {aiForm, householdForm, usersForm} from "./kitchen-forms";
 import type {Connection, Household, Member, Membership} from "./kitchen-forms";
 import {managementView} from "./management";
@@ -17,14 +17,15 @@ type Section = "settings" | "ingredients" | "search" | "connection" | "household
 
 class MealPlannerWorkspace extends LitElement {
   static properties = {hass:{attribute:false}, entity:{attribute:false}, heading:{attribute:false},
-    next:{state:true}, upcoming:{state:true}, section:{state:true}, busy:{state:true},
+    selectedStart:{state:true}, selectedWeek:{state:true}, pickingWeek:{state:true}, section:{state:true}, busy:{state:true},
     message:{state:true}, error:{state:true}, items:{state:true}, weights:{state:true}, source:{state:true},
     rights:{state:true}, day:{state:true}, provider:{state:true}, connectionDirty:{state:true}};
   hass!: Hass;
   entity!: string;
   heading?: string;
-  private next = false;
-  private upcoming?: Week;
+  private selectedStart?: string;
+  private selectedWeek?: Week;
+  private pickingWeek = false;
   private section?: Section;
   private busy = false;
   private message = "";
@@ -61,9 +62,10 @@ class MealPlannerWorkspace extends LitElement {
       --paper:var(--card-background-color,Canvas);--line:var(--divider-color,#8886);color-scheme:light}
     :host([dark]) {color-scheme:dark}
     nav,.actions,form,section {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-    nav {display:inline-flex;gap:3px;margin:0 0 12px;padding:3px;border-radius:12px;background:var(--paper);border:1px solid var(--line)}
-    nav button {border:0;border-radius:8px;min-height:40px;padding-inline:18px}
-    nav button[aria-pressed=true] {background:var(--accent);color:var(--on-accent)}
+    nav {display:inline-flex;max-width:100%;gap:2px;margin:0 0 12px;padding:3px;border-radius:12px;background:var(--paper);border:1px solid var(--line)}
+    nav button {border:0;border-radius:8px;min-height:42px;padding-inline:9px}
+    nav button[aria-expanded] {background:color-mix(in srgb,var(--accent) 12%,var(--paper));font-weight:600}
+    .week-picker {padding:0 4px 12px}
     button,select,input {font:inherit;color:var(--primary-text-color);background:var(--card-background-color,#fff);
       border:1px solid var(--divider-color,#aaa);border-radius:8px;padding:8px 12px;min-height:42px}
     button,select {cursor:pointer} button:disabled {opacity:.55;cursor:default}
@@ -113,7 +115,7 @@ class MealPlannerWorkspace extends LitElement {
   `;
 
   private get week() { return this.hass?.states[this.entity]?.attributes as Week | undefined; }
-  private get start() { return this.week?.start_date ? addDays(this.week.start_date, this.next ? 7 : 0) : ""; }
+  private get start() { return this.selectedStart ?? this.week?.start_date ?? ""; }
   private get t() { return words(this.hass.language); }
 
   protected willUpdate(changed: PropertyValues) {
@@ -123,6 +125,12 @@ class MealPlannerWorkspace extends LitElement {
       this.source = last && ["library","local","provider","auto"].includes(last) ? last : "library";
     }
     const old = changed.get("hass") as Hass | undefined;
+    if (changed.has("entity") || (old && old.states[this.entity]?.attributes.start_date !== this.week?.start_date)) {
+      this.run++;
+      this.testing = undefined; this.testRecipe = undefined; this.generating = false;
+      this.selectedStart = undefined; this.selectedWeek = undefined; this.pickingWeek = false;
+      this.day = undefined; this.section = undefined; this.message = ""; this.busy = false;
+    }
     if (this.start && !this.hass.user?.is_admin) {
       const key = this.entity + this.start + (this.hass.user?.id || "");
       if (key !== this.permissionsFor) {
@@ -133,11 +141,6 @@ class MealPlannerWorkspace extends LitElement {
         }).catch(()=>{});
       }
     } else this.permissionsFor = "";
-    if (old && old.states[this.entity]?.attributes.start_date !== this.week?.start_date) {
-      this.run++;
-      this.testing = undefined; this.testRecipe = undefined;
-      this.next = false; this.upcoming = undefined; this.section = undefined; this.message = ""; this.busy = false;
-    }
   }
 
   private async api<T>(action: string, body?: unknown, params:Record<string,string> = {}): Promise<T> {
@@ -163,12 +166,45 @@ class MealPlannerWorkspace extends LitElement {
     catch (e) { if (id === this.run) {this.error = true; this.message = e instanceof Error ? e.message : this.t.unreachable;} }
     finally { if (id === this.run) {this.busy = false; this.generating = false;} }
   }
-  private selectWeek(next:boolean) {
-    this.next = next; this.section = undefined; this.day = undefined; this.personalKey = ""; this.message = ""; this.upcoming = undefined;
-    if (next) void this.perform(async id => {
-      const week = await this.api<Week>("calendar");
-      if (id === this.run) this.upcoming = week;
+  private async loadCalendar() {
+    const week = await this.api<Week>("calendar");
+    return {...week, meals:week.meals.map(meal=>({...meal,week_start:week.start_date}))};
+  }
+  private selectWeek(start:string) {
+    if (this.busy) return;
+    this.selectedStart = start===this.week?.start_date ? undefined : start;
+    this.section = undefined; this.day = undefined; this.personalKey = ""; this.message = ""; this.selectedWeek = undefined;
+    this.pickingWeek = false;
+    if (this.selectedStart) void this.perform(async id => {
+      const week = await this.loadCalendar();
+      if (id === this.run) this.selectedWeek = week;
     });
+  }
+  private navigation() {
+    if (!this.start) return nothing;
+    const {week,year}=isoWeek(this.start);
+    const tr=this.tr;
+    return html`<nav aria-label=${tr("Ugevalg","Week navigation")}>
+      <button aria-label=${tr("Forrige uge","Previous week")} title=${tr("Forrige uge","Previous week")}
+        ?disabled=${this.busy || this.start<"0001-01-08"} @click=${()=>this.selectWeek(addDays(this.start,-7))}>◀</button>
+      <button aria-expanded=${this.pickingWeek} title=${tr("Vælg ugenummer og år","Choose week number and year")} ?disabled=${this.busy}
+        @click=${()=>{this.pickingWeek=!this.pickingWeek;}}>${this.t.weekly} ${week} · ${year} ▾</button>
+      <button aria-label=${this.t.next} title=${this.t.next} ?disabled=${this.busy || this.start>"9999-12-18"}
+        @click=${()=>this.selectWeek(addDays(this.start,7))}>▶</button>
+      <button ?disabled=${this.busy || !this.selectedStart} @click=${()=>this.selectWeek(this.week!.start_date)}>${this.t.current}</button>
+    </nav>
+    ${this.pickingWeek ? html`<form class="week-picker" @submit=${(e:SubmitEvent)=>{
+      e.preventDefault();
+      const form=e.currentTarget as HTMLFormElement;
+      const w=form.elements.namedItem("week") as HTMLInputElement;
+      const y=form.elements.namedItem("year") as HTMLInputElement;
+      const start=planningWeek(y.valueAsNumber,w.valueAsNumber,this.week!.start_date);
+      if (start) this.selectWeek(start);
+      else {w.setCustomValidity(tr("Vælg en uge, der findes i det valgte år.","Choose a week that exists in the selected year."));w.reportValidity();}
+    }} @input=${(e:Event)=>{((e.currentTarget as HTMLFormElement).elements.namedItem("week") as HTMLInputElement).setCustomValidity("");}}>
+      <label>${tr("Ugenummer","Week number")}<input name="week" type="number" min="1" max="53" required .value=${String(week)}></label>
+      <label>${tr("År","Year")}<input name="year" type="number" min="1" max="9999" required .value=${String(year)}></label>
+      <button class="primary">${tr("Gå til uge","Go to week")}</button></form>`:nothing}`;
   }
   private open(section:Section) {
     if (this.section === section) { this.section = undefined; this.message = ""; return; }
@@ -194,7 +230,7 @@ class MealPlannerWorkspace extends LitElement {
     });
   }
   private generate() {
-    const data = this.next ? this.upcoming : this.week;
+    const data = this.selectedStart ? this.selectedWeek : this.week;
     if (data?.meals?.length) {
       if (window.confirm(this.tr("Erstat aftensmaden på alle syv dage i den viste uge?","Replace dinner on all seven days of this week?"))) this.editWeek("week");
       return;
@@ -204,16 +240,16 @@ class MealPlannerWorkspace extends LitElement {
     void this.perform(async id => {
       await this.api("generate", {source:this.source, language:this.hass.language,expected:[]});
       if (id !== this.run) return;
-      if (this.next) {
-        const week = await this.api<Week>("calendar");
+      if (this.selectedStart) {
+        const week = await this.loadCalendar();
         if (id !== this.run) return;
-        this.upcoming = week;
+        this.selectedWeek = week;
       }
       this.message = this.t.generated;
     });
   }
   private editWeek(action:"swap"|"day"|"week", target?:string) {
-    const data = this.next ? this.upcoming : this.week;
+    const data = this.selectedStart ? this.selectedWeek : this.week;
     if (!data) return;
     const date = this.day;
     const expected = data.meals.map(m => ({date:m.date,type:m.type,id:m.id,revision:m.revision,servings:m.servings,leftoverFrom:m.leftover_from}));
@@ -221,7 +257,11 @@ class MealPlannerWorkspace extends LitElement {
     void this.perform(async id => {
       await this.api("edit",{action,date,target,expected,source:this.source,language:this.hass.language});
       if (id !== this.run) return;
-      if (this.next) this.upcoming = await this.api<Week>("calendar");
+      if (this.selectedStart) {
+        const week = await this.loadCalendar();
+        if (id !== this.run) return;
+        this.selectedWeek = week;
+      }
       this.message = this.tr("Ugeplanen er opdateret.","Week updated.");
     });
   }
@@ -344,13 +384,11 @@ class MealPlannerWorkspace extends LitElement {
   }
   protected render() {
     if (!this.hass) return nothing;
-    const data = this.next ? this.upcoming : this.week;
-    const home = this.next && data ? Object.assign(Object.create(this.hass), {states:{...this.hass.states,
+    const data = this.selectedStart ? this.selectedWeek : this.week;
+    const home = this.selectedStart && data ? Object.assign(Object.create(this.hass), {states:{...this.hass.states,
       [this.entity]:{state:String(data.meals.length),attributes:data}}}) : this.hass;
     const t = this.t, admin = !!this.hass.user?.is_admin, plan=admin || this.rights.plan, edit=admin || this.rights.edit;
-    return html`<nav>
-      <button aria-pressed=${!this.next} ?disabled=${this.busy} @click=${() => this.selectWeek(false)}>${t.current}</button>
-      <button aria-pressed=${this.next} ?disabled=${this.busy || !this.start} @click=${() => this.selectWeek(true)}>${t.next}</button></nav>
+    return html`${this.navigation()}
       ${this.start ? html`<div class="controls">
         ${plan && data ? html`<div class="generate"><label>${t.source}<select .value=${this.source} ?disabled=${this.busy}
           @change=${(e:Event) => this.setSource((e.target as HTMLSelectElement).value)}>
@@ -380,8 +418,9 @@ class MealPlannerWorkspace extends LitElement {
       ${this.section === "ingredients" && this.items ? html`<section>${this.items.length ? this.ingredientList(this.items) : t.noIngredients}</section>` : nothing}
       ${this.section === "search" ? this.search() : nothing}
       ${this.section === "settings" ? this.preferences() : nothing}
-      ${this.section==="connection" && this.connection ? nothing : this.feedback()}</div>` : nothing}
-      ${!this.next || data ? staticHtml`<${calendarTag}
+      ${this.section==="connection" && this.connection ? nothing : this.feedback()}
+      ${this.selectedStart && !data && !this.busy ? html`<button @click=${()=>this.selectWeek(this.start)}>${t.retry}</button>`:nothing}</div>` : nothing}
+      ${!this.selectedStart || data ? staticHtml`<${calendarTag}
         @edit-day=${this.openDay} .cardConfig=${guard([this.entity,this.heading,plan], () => ({entity:this.entity,title:this.heading,calendar:true,edit_days:plan}))}
         .hass=${home}></${calendarTag}>` : nothing}
       ${this.day && data ? this.dayMenu(data) : nothing}`;

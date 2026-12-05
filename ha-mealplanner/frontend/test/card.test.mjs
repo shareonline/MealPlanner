@@ -248,6 +248,56 @@ test("empty sidebar week, percentages, generation and combined ingredients on mo
   } finally { await page.close(); }
 });
 
+test("browse past weeks, jump to ISO week 53 and open its scheduled recipe", async () => {
+  const page = await setup(320);
+  try {
+    await page.evaluate(() => {
+      const panel = document.createElement(window.panelName);
+      document.querySelector("mealplanner-week-card").replaceWith(panel);
+      const current = window.home.states["sensor.household_week"].attributes;
+      window.historyRequests=[];
+      panel.hass={...window.home,user:{is_admin:true},fetchWithAuth:async(path,opts)=>{
+        const url=new URL(path,location.href);
+        const start=url.searchParams.get("start");
+        window.historyRequests.push([url.pathname.split("/").pop(),start]);
+        if(url.pathname.endsWith("/calendar")){
+          const end=new Date(start+"T12:00:00Z");
+          end.setUTCDate(end.getUTCDate()+6);
+          return Response.json({...current,start_date:start,end_date:end.toISOString().slice(0,10),
+            meals:start==="2021-01-02"?[{...current.meals[0],date:start,name:"Nytårsgryde"}]:[]});
+        }
+        if(url.pathname.endsWith("/ingredients"))return Response.json([{name:"Porre",quantity:1,unit:"Piece"}]);
+        return window.home.fetchWithAuth(url.pathname,opts);
+      }};
+    });
+    const previous=page.getByRole("button",{name:"Forrige uge"});
+    const next=page.getByRole("button",{name:"Næste uge"});
+    const today=page.getByRole("button",{name:"Denne uge"});
+    for (const action of [previous,previous,next]) await action.click();
+    assert.deepEqual(await page.evaluate(()=>window.historyRequests.filter(([kind])=>kind==="calendar").map(([,s])=>s)),
+      ["2026-11-28","2026-11-21","2026-11-28"]);
+    await page.getByRole("button",{name:/Uge 48 · 2026/}).click();
+    await page.getByLabel("År",{exact:true}).fill("2021");
+    await page.getByLabel("Ugenummer").fill("53");
+    await page.getByRole("button",{name:"Gå til uge"}).click();
+    assert(await page.getByLabel("Ugenummer").evaluate(el=>!el.validity.valid));
+    await page.getByLabel("År",{exact:true}).fill("2020");
+    await page.getByRole("button",{name:"Gå til uge"}).click();
+    await page.getByRole("button",{name:/Nytårsgryde/}).click();
+    await page.getByRole("dialog").getByText("Cook and serve.").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button",{name:"Ingredienser",exact:true}).click();
+    await page.getByText("Porre").waitFor();
+    for(const kind of ["recipe","image","ingredients"])
+      assert(await page.evaluate(k=>window.historyRequests.some(([action,start])=>action===k && start==="2021-01-02"),kind));
+    await next.click();
+    await page.getByRole("button",{name:/Uge 1 · 2021/}).waitFor();
+    await today.click();
+    await page.getByRole("button",{name:/Uge 49 · 2026/}).waitFor();
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  } finally {await page.close();}
+});
+
 test("Danish workspace configures AI, swaps dates and regenerates just the selected dinner", async () => {
   const page = await setup(390);
   try {

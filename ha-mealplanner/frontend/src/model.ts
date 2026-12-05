@@ -2,6 +2,7 @@ export interface Nutrition {
   calories: number; proteinGrams: number; carbohydrateGrams: number; fatGrams: number;
 }
 export interface Meal {
+  week_start?: string;
   date: string; type: string; id: string; revision: number; version: string;
   name: string; description: string; minutes: number; image: boolean;
   servings: number; cook_servings: number; leftover_from: string | null; nutrition: Nutrition;
@@ -32,12 +33,33 @@ export function weekEntities(hass: Hass) {
   return Object.keys(hass.states).filter(id => id.startsWith("sensor.") && hass.states[id].attributes.mealplanner_week === true);
 }
 export function apiPath(entity: string, meal: Meal, kind: string) {
-  return "/api/mealplanner/" + [entity, meal.id, String(meal.revision), kind].map(encodeURIComponent).join("/");
+  return "/api/mealplanner/" + [entity, meal.id, String(meal.revision), kind].map(encodeURIComponent).join("/") +
+    (meal.week_start ? "?start=" + encodeURIComponent(meal.week_start) : "");
 }
 export function addDays(value: string, days: number) {
   const date = new Date(value + "T12:00:00Z");
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
+}
+const dayMs = 86400000;
+const mondayIndex = (date:Date) => (date.getUTCDay()+6)%7;
+function firstMonday(year:number) {
+  const jan4 = new Date(String(year).padStart(4,"0")+"-01-04T12:00:00Z");
+  return jan4.getTime() - mondayIndex(jan4)*dayMs;
+}
+export function isoWeek(start:string) {
+  const date = new Date(start+"T12:00:00Z");
+  const monday = date.getTime() - mondayIndex(date)*dayMs;
+  const year = new Date(monday + 3*dayMs).getUTCFullYear();
+  return {year,week:1+(monday-firstMonday(year))/(7*dayMs)};
+}
+export function planningWeek(year:number, week:number, anchor:string) {
+  if (!Number.isInteger(year) || year<1 || year>9999 || !Number.isInteger(week) || week<1 || week>53) return;
+  const day = mondayIndex(new Date(anchor+"T12:00:00Z"));
+  const date = new Date(firstMonday(year) + ((week-1)*7+day)*dayMs);
+  const start = date.toISOString().split("T")[0];
+  if (date.getUTCFullYear()>9999 || start>"9999-12-25" || isoWeek(start).year!==year) return;
+  return start;
 }
 export function prettyDate(value: string, locale: string, options: Intl.DateTimeFormatOptions) {
   return new Intl.DateTimeFormat(locale, {...options, timeZone: "UTC"}).format(new Date(value + "T12:00:00Z"));

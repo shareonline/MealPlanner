@@ -29,6 +29,13 @@ def week_entry(request, entity_id, *, manage=False):
     return entry
 
 
+def planning_start(value, schedule):
+    start = date.fromisoformat(value)
+    if start.weekday() != schedule.start.weekday() or start > date.max - timedelta(days=6):
+        raise ValueError
+    return start
+
+
 class RecipeView(HomeAssistantView):
     url = "/api/mealplanner/{entity_id}/{recipe_id}/{revision}/{kind}"
     name = "api:mealplanner:recipe"
@@ -39,13 +46,21 @@ class RecipeView(HomeAssistantView):
         coordinator = entry.runtime_data
         if not coordinator.last_update_success:
             raise web.HTTPServiceUnavailable
-        visible = coordinator.data.meals + coordinator.next_week_meals
-        meal = next((m for m in visible
-                     if m["id"] == recipe_id and str(m["revision"]) == revision), None)
-        if meal is None:
-            raise web.HTTPNotFound
         headers = {"Cache-Control": "private, no-store"}
         try:
+            schedule = coordinator.data
+            if "start" in request.query:
+                start = planning_start(request.query["start"], schedule)
+                visible = schedule.meals if start == schedule.start else coordinator.browsed_weeks.get(start)
+                if visible is None:
+                    visible = await coordinator.client.meals(start, 7)
+                    coordinator.remember_week(start, visible)
+            else:
+                # Older cards request the current and next weeks without a start parameter.
+                visible = schedule.meals + coordinator.browsed_weeks.get(schedule.start + timedelta(days=7), [])
+            meal = next((m for m in visible if m["id"] == recipe_id and str(m["revision"]) == revision), None)
+            if meal is None:
+                raise web.HTTPNotFound
             if kind == "recipe":
                 data = await coordinator.client.recipe(recipe_id, meal["revision"])
                 return web.json_response(data, headers=headers)
@@ -53,6 +68,8 @@ class RecipeView(HomeAssistantView):
                 data = await coordinator.client.image(recipe_id, kind == "thumbnail")
                 return web.Response(body=data, content_type="image/webp", headers=headers)
             raise web.HTTPNotFound
+        except ValueError as err:
+            raise web.HTTPBadRequest from err
         except Missing as err:
             raise web.HTTPNotFound from err
         except InvalidAuth as err:
@@ -91,9 +108,7 @@ class WeekView(HomeAssistantView):
                     right = "edit" if action in ("weights", "household") else "plan"
                     if permissions.get(right) is not True:
                         raise web.HTTPForbidden
-            start = date.fromisoformat(request.query.get("start", ""))
-            if start not in (schedule.start, schedule.start + timedelta(days=7)):
-                raise ValueError
+            start = planning_start(request.query.get("start", ""), schedule)
             body = await request.json() if write else {}
             if not isinstance(body, dict):
                 raise ValueError
@@ -132,7 +147,6 @@ class WeekView(HomeAssistantView):
             elif action == "edit":
                 result = await client.request("POST", f"weeks/{start}/edit", body=body, timeout=560)
                 await coordinator.async_refresh()
-                coordinator.next_week_meals = []
             elif action == "manage":
                 from .management import manage
                 result = await manage(client, body)
@@ -141,7 +155,7 @@ class WeekView(HomeAssistantView):
             elif action == "calendar":
                 meals = await client.meals(start, 7)
                 if start != schedule.start:
-                    coordinator.next_week_meals = meals
+                    coordinator.remember_week(start, meals)
                 result = {"mealplanner_week": True, "start_date": start.isoformat(),
                           "end_date": (start + timedelta(days=6)).isoformat(), "today": schedule.today.isoformat(), "meals": meals}
             elif action == "ingredients":

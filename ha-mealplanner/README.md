@@ -2,6 +2,10 @@
 
 A HACS integration and a bundled Lovelace card for the MealPlanner .NET API. The card features today's dinner, then the rest of the household's planning week. Tap **View recipe** or a meal in the list to see the scheduled recipe revision, photo, ingredients, method, and per-serving nutrition.
 
+## Ugenavigation i sidepanelet
+
+Brug pilene over madplanen til at bladre en uge tilbage eller frem. Klik på **uge og år** for at gå direkte til et ISO-ugenummer, eller vælg **Denne uge** for at komme tilbage. Ugenummeret følger madplanens første dag, også når husstandens uge starter på en anden dag end mandag.
+
 ## Install
 
 For Proxmox, use the [MealPlanner LXC installer](../deploy/proxmox/README.md) to deploy the API. Run `mealplanner pair` in the container for the address and read key requested during integration setup.

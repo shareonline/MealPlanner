@@ -185,7 +185,7 @@ async def verify_empty_installation(hass, url, token, port):
         weights["weights"] = [100, 0, 0, 0, 0]
         saved = await call("POST", "weights", body=weights)
         assert saved["weights"] == weights["weights"]
-        for offset in (0, 7):
+        for offset in (-14, 0, 7):
             query["start"] = (date.fromisoformat(week.attributes["start_date"]) + timedelta(days=offset)).isoformat()
             assert not (await call("GET", "calendar"))["meals"]
             await call("POST", "generate", body={"source": "library", "language": "da"})
@@ -194,10 +194,18 @@ async def verify_empty_installation(hass, url, token, port):
             assert all("kylling" in meal["name"].lower() for meal in calendar["meals"])
             assert any(line["quantity"] > 0 for line in await call("GET", "ingredients") if line["quantity"] is not None)
             meal = calendar["meals"][0]
-            async with session.get(f"{root}/{meal['id']}/{meal['revision']}/recipe") as response:
+            async with session.get(f"{root}/{meal['id']}/{meal['revision']}/recipe", params=query if offset < 0 else None) as response:
                 assert response.status == 200 and (await response.json())["steps"]
             async with session.post(root + "/week/generate", params=query, json={"source": "library"}) as response:
                 assert response.status == 409
+        history = (date.fromisoformat(week.attributes["start_date"]) - timedelta(days=14)).isoformat()
+        historical_meal = (await call("GET", "calendar", start=history))["meals"][0]
+        await call("GET", "calendar")  # Another tab is viewing a different week.
+        historical_path = f"{root}/{historical_meal['id']}/{historical_meal['revision']}/recipe"
+        async with session.get(historical_path, params={"start": history}) as response:
+            assert response.status == 200 and (await response.json())["steps"]
+        async with session.get(historical_path, params={"start":"2000-01-01"}) as response:
+            assert response.status in (400, 404)
         assert hass.states.get(week_id).state == "7"
         results = await call("GET", "search", q="kylling")
         detail = await call("GET", "recipe", id=results[0]["id"], revision=str(results[0]["revision"]))
