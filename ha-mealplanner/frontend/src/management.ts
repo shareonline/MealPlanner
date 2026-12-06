@@ -220,7 +220,7 @@ class Management extends LitElement {
           placeholder=${tr("Fx mere præcise trin og næring pr. portion","E.g. clearer steps and nutrition per serving")}></label>
         ${this.select(tr("Billede til opskriften","Recipe photo"),this.photoMode,["","match","generate"],v=>{
           this.photoMode=v;this.photoProposal=undefined;this.requestUpdate();
-        },[tr("Kun tekst","Text only"),tr("Find et foto af samme ret","Find a photo of the same dish"),tr("Generér med billedmodel","Generate with image model")])}
+        },[tr("Kun tekst","Text only"),tr("Find et foto af retten på nettet","Find a photo of the dish online"),tr("Generér med billedmodel","Generate with image model")])}
         <button class="primary" value="ai">${tr("Lav AI-forslag","Suggest changes with AI")}</button>
         ${this.photoMode?html`<button value="photo">${tr("Lav kun billedforslag","Suggest photo only")}</button>`:nothing}
         <label class="wide">${tr("Upload eget billede","Upload your own photo")}<input type="file" accept="image/*"

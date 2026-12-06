@@ -71,6 +71,10 @@ public sealed class RecipeStep
 public sealed class RecipeImage
 {
     public string? SourceSlug { get; set; }
+    public string? CreditName { get; set; }
+    public string? CreditUrl { get; set; }
+    public string? License { get; set; }
+    public string? LicenseUrl { get; set; }
     public Guid RecipeId { get; set; }
     public Guid Version { get; set; } = Guid.NewGuid();
     public byte[] Full { get; set; } = [];

@@ -31,6 +31,11 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<DiagnosticWeekRunn
 builder.Services.AddScoped<RecipeService>();
 builder.Services.AddScoped<ExampleWeekImporter>();
 builder.Services.AddScoped<RecipeImageService>();
+builder.Services.AddHttpClient<CommonsPhotoSearch>(client => {
+    client.Timeout = TimeSpan.FromSeconds(20);
+    client.MaxResponseContentBufferSize = RecipeImageService.MaxBytes;
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("MealPlanner (+https://github.com/shareonline/MealPlanner)");
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, AutomaticDecompression = System.Net.DecompressionMethods.All });
 builder.Services.AddSingleton<RecipePhotoDrafts>();
 builder.Services.AddScoped<IllustratedRecipeService>();
 builder.Services.AddMemoryCache();

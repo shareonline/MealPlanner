@@ -53,11 +53,12 @@ public sealed class IngredientInput : IValidatableObject
 public sealed record RecipeCard(Guid Id, int Revision, Guid Version, string Name, string Description,
     int BaseServings, int PreparationMinutes, int CookingMinutes, Difficulty Difficulty, Nutrition NutritionPerServing,
     string[] Tags, decimal? EstimatedCostDkkPerServing, int[] SeasonMonths, bool Favorite, int? Rating, string? ImageUrl,
-    bool IsStandard = true, string? SourceSlug = null, string? AdaptationNotes = null, string? ImageSourceSlug = null)
+    bool IsStandard = true, string? SourceSlug = null, string? AdaptationNotes = null, string? ImageSourceSlug = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] RecipeCredit? WebPhotoCredit = null)
 {
     public int TotalMinutes => PreparationMinutes + CookingMinutes;
     public RecipeCredit? SourceCredit => RecipeCredit.FromSlug(SourceSlug);
-    public RecipeCredit? ImageCredit => RecipeCredit.FromSlug(ImageSourceSlug);
+    public RecipeCredit? ImageCredit => WebPhotoCredit ?? RecipeCredit.FromSlug(ImageSourceSlug);
 }
 
 public sealed record RecipeDetail(RecipeCard Recipe, IReadOnlyList<IngredientInput> Ingredients, IReadOnlyList<string> Steps);

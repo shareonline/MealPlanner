@@ -15,7 +15,9 @@ public sealed class RecipeService(PlannerDbContext db, TimeProvider clock)
         r.RecipeId, r.Number, r.Recipe.Version, r.Name, r.Description, r.BaseServings, r.PreparationMinutes,
         r.CookingMinutes, r.Difficulty, r.NutritionPerServing, r.Tags, r.EstimatedCostDkkPerServing, r.SeasonMonths, r.Recipe.Favorite, r.Recipe.Rating,
         r.Recipe.Image == null ? null : "/api/recipes/" + r.RecipeId + "/image", r.Recipe.IsStandard, r.Recipe.SourceSlug, r.AdaptationNotes,
-        r.Recipe.Image == null ? null : r.Recipe.Image.SourceSlug);
+        r.Recipe.Image == null ? null : r.Recipe.Image.SourceSlug,
+        r.Recipe.Image == null || r.Recipe.Image.CreditUrl == null ? null :
+            new RecipeCredit(r.Recipe.Image.CreditName!, r.Recipe.Image.CreditUrl, r.Recipe.Image.License, r.Recipe.Image.LicenseUrl));
 
     internal IQueryable<RecipeRevision> Latest => db.RecipeRevisions.AsNoTracking().Where(r => r.Number == r.Recipe.LatestNumber);
 

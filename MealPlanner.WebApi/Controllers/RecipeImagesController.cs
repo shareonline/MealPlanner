@@ -39,7 +39,7 @@ public sealed class RecipeImagesController(RecipeImageService images, RecipeServ
 
     [HttpPost("suggest"), Authorize(Policy = "Edit")]
     public async Task<PhotoPreview> Suggest(Guid id, RecipePhotoRequest input, [FromServices] PhotoRecipeCatalog catalog,
-        [FromServices] SettingsService settings, [FromServices] RecipePhotoDrafts drafts, CancellationToken ct)
+        [FromServices] SettingsService settings, [FromServices] RecipePhotoDrafts drafts, [FromServices] CommonsPhotoSearch commons, CancellationToken ct)
     {
         var current = (await recipes.ReadAsync(id, null, ct)).Recipe;
         if (input.Version != current.Version) throw PlannerException.Conflict("Opskriften er ændret. Åbn den igen.");
@@ -49,7 +49,9 @@ public sealed class RecipeImagesController(RecipeImageService images, RecipeServ
             var photo = await catalog.FindDishPhotoAsync(current.SourceSlug, strict, input.Draft, ai, ct);
             if (photo is not null) return drafts.Add(id, new(photo.Full, photo.Thumbnail, photo.ImageSourceSlug ?? photo.Slug));
             if (strict) throw new PlannerException(422, "Der er intet foto fra opskriftens egen kilde. Du kan vælge et andet billedvalg eller gemme teksten alene.");
-            throw new PlannerException(422, "Ingen af billedkilderne havde et match til retten. Vælg et AI-genereret billede eller upload dit eget.");
+            var webPhoto = await commons.FindAsync(input.Draft, ai, ct);
+            if (webPhoto is not null) return drafts.Add(id, webPhoto);
+            throw new PlannerException(422, "AI fandt ikke et sikkert match til retten i opskriftskilderne eller på Wikimedia Commons. Du kan uploade et foto eller gemme teksten alene.");
         }
         var description = input.Draft.Description + " Ingredients: " + string.Join(", ", input.Draft.Ingredients.Select(i => i.Name));
         byte[] bytes;

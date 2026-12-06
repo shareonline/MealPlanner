@@ -7,7 +7,7 @@ namespace MealPlanner.WebApi.Hosting;
 public sealed class LocalKitchenAgent(TimeProvider clock)
 {
     private readonly object gate = new();
-    private DateTimeOffset seen, containerCodexSeen, jsonWorkerSeen;
+    private DateTimeOffset seen, containerCodexSeen, jsonWorkerSeen, externalJsonSeen;
     private Pending? active;
     private readonly Queue<Guid> delivered = new();
     private string? containerRelease;
@@ -27,6 +27,7 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
     public bool Online { get { lock (gate) return Recent(seen); } }
     public bool ContainerOnline { get { lock (gate) return Recent(containerCodexSeen); } }
     public bool ContainerSupportsJson { get { lock (gate) return Recent(jsonWorkerSeen); } }
+    public bool ExternalSupportsJson { get { lock (gate) return Recent(externalJsonSeen); } }
     public bool ContainerBusy { get { lock (gate) return active is { ClaimedByContainer: true } p && !p.Result.Task.IsCompleted; } }
     public bool ContainerConfigured
     {
@@ -47,6 +48,7 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
         seen = clock.GetUtcNow();
         if (container) containerCodexSeen = seen;
         if (container && json) jsonWorkerSeen = seen;
+        if (!container && json) externalJsonSeen = seen;
     }
 
     public AgentJob? Claim(bool containerCodex = false, bool jsonResults = false, string? release = null)
@@ -84,6 +86,10 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
         => (await Dispatch(prompt, ct, 0, true, true, ContainerConfigured))?.Json
             ?? throw new PlannerException(503, "Containerens agent hentede ikke opgaven. Kontrollér agentens status og version med systemctl status mealplanner-codex --no-pager.");
 
+    public async Task<JsonElement> GenerateWorkerJsonAsync(string prompt, CancellationToken ct)
+        => (await Dispatch(prompt, ct, 0, false, true, false))?.Json
+            ?? throw new PlannerException(503, "Den tilsluttede agent hentede ikke opgaven. Kontrollér, at den kører.");
+
     private async Task<Reply?> Dispatch(string prompt, CancellationToken ct, int days, bool containerOnly, bool json,
         bool waitForWorker, WeekActivity? activity = null)
     {
@@ -91,7 +97,7 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
         lock (gate)
         {
             if (active != null) throw new PlannerException(409, "Den lokale agent arbejder allerede på en opgave.", "local_agent");
-            var contact = json ? jsonWorkerSeen : containerOnly ? containerCodexSeen : seen;
+            var contact = json ? (containerOnly ? jsonWorkerSeen : externalJsonSeen) : containerOnly ? containerCodexSeen : seen;
             if (!waitForWorker && !Recent(contact)) return null;
             activity?.Step(containerOnly ? "wait_container" : "wait_local");
             active = p = new(new(Guid.NewGuid(), prompt, days, json), containerOnly, activity);

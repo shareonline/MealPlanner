@@ -17,7 +17,7 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261206142158_RecipePhotoSource";
+    public override string LastMigrationId => "20261206181914_WebPhotoCredit";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -369,9 +369,21 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("RecipeId")
                     .HasColumnType("uuid");
 
+                b.Property<string>("CreditName")
+                    .HasColumnType("text");
+
+                b.Property<string>("CreditUrl")
+                    .HasColumnType("text");
+
                 b.Property<byte[]>("Full")
                     .IsRequired()
                     .HasColumnType("bytea");
+
+                b.Property<string>("License")
+                    .HasColumnType("text");
+
+                b.Property<string>("LicenseUrl")
+                    .HasColumnType("text");
 
                 b.Property<string>("SourceSlug")
                     .HasColumnType("text");

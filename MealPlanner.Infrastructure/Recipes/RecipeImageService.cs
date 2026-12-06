@@ -54,11 +54,17 @@ public sealed class RecipeImageService(PlannerDbContext db, RecipeService recipe
 
     internal static async Task SetPhotoAsync(PlannerDbContext db, Guid id, PreparedPhoto data, CancellationToken ct)
     {
+        if (data.WebCredit is not null && await db.Settings.AnyAsync(s => s.SameSourcePhotosOnly, ct))
+            throw PlannerException.Conflict("Husstanden bruger nu kun fotos fra opskriftens kilde. Fjern netbilledet, og gem igen.");
         var image = await db.RecipeImages.FindAsync([id], ct);
         if (image is null) db.Add(image = new RecipeImage { RecipeId = id });
         image.Full = data.Full;
         image.Thumbnail = data.Thumbnail;
         image.SourceSlug = data.SourceSlug;
+        image.CreditName = data.WebCredit?.Name;
+        image.CreditUrl = data.WebCredit?.Url;
+        image.License = data.WebCredit?.License;
+        image.LicenseUrl = data.WebCredit?.LicenseUrl;
         image.Version = Guid.NewGuid();
     }
 

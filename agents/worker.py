@@ -83,9 +83,9 @@ def main():
     if not executable:
         parser.error(f"Install {args.agent} and sign in first.")
     api = MealPlanner()
-    claim_path = "local-agent/claim"
+    claim_path = "local-agent/claim?jsonResults=true"
     if args.agent == "codex" and os.environ.get("MEALPLANNER_CONTAINER_CODEX") == "1":
-        claim_path += "?containerCodex=true&jsonResults=true"
+        claim_path += "&containerCodex=true"
         release = Path(__file__).resolve().parents[1].name
         if re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", release):
             claim_path += "&release=" + release

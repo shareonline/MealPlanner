@@ -30,7 +30,7 @@ public sealed class KitchenConfiguration(PlannerDbContext db, IDataProtectionPro
         if (target == "codex" && worker.ContainerOnline)
             return new("provider", target, worker.ContainerSupportsJson);
         if (target is "openai" or "anthropic" or "local") return new("provider", target, true);
-        return worker.Online ? new("local", "worker", false) : new(null, null, false);
+        return worker.Online ? new("local", "worker", worker.ExternalSupportsJson) : new(null, null, false);
     }
 
     public async Task<PlanningAi> PlanningAiAsync(CancellationToken ct) =>
@@ -87,8 +87,13 @@ public sealed class KitchenConfiguration(PlannerDbContext db, IDataProtectionPro
     {
         var row = await db.KitchenConnections.AsNoTracking().SingleAsync(ct);
         if (row.Provider == "environment")
-            return ServerTarget == "codex" ? new(clients.CreateClient("ConfiguredKitchen"), new(null, null, null),
+        {
+            var target = ServerTarget;
+            if ((target == "none" || (target == "codex" && !worker.ContainerSupportsJson)) && worker.ExternalSupportsJson)
+                return new(clients.CreateClient("ConfiguredKitchen"), new(null, null, null), containerText: worker.GenerateWorkerJsonAsync, agentName: "Local agent");
+            return target == "codex" ? new(clients.CreateClient("ConfiguredKitchen"), new(null, null, null),
                 containerText: worker.GenerateJsonAsync) : null;
+        }
         var client = clients.CreateClient("ConfiguredKitchen");
         var key = row.ProtectedKey is null ? null : keys.Unprotect(row.ProtectedKey);
         if (row.Provider == "anthropic")
