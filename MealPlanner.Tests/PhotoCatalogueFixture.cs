@@ -17,12 +17,28 @@ internal sealed class PhotoCatalogueFixture : HttpMessageHandler
         if (uri.AbsolutePath == "/sitemap.xml")
             body = new StringContent("<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'>" +
                 string.Concat(slugs.Select(s => $"<url><loc>https://foodhero.org/recipes/{s}</loc></url>")) + "</urlset>");
-        else if (uri.AbsolutePath.StartsWith("/sites/"))
+        else if (uri.AbsolutePath.StartsWith("/sites/") || uri.AbsolutePath.EndsWith(".webp"))
         {
             using var bitmap = uri.AbsolutePath.EndsWith("/tiny-photo.jpg") ? new SKBitmap(20, 20) : new SKBitmap(320, 240);
             bitmap.Erase(SKColors.Green);
             using var image = bitmap.Encode(SKEncodedImageFormat.Jpeg, 80);
             body = new ByteArrayContent(image.ToArray());
+        }
+        else if (uri.Host == "www.makebetterfood.com")
+        {
+            if (uri.AbsolutePath == "/recipes/entrees/")
+                body = new StringContent(string.Concat(slugs.Select(s => $"<h2><a href='/recipes/{s}/'>{s}</a></h2>")));
+            else
+            {
+                var slug = uri.Segments.Last().TrimEnd('/');
+                body = new StringContent($"""
+                    <h1 itemprop="name">{slug}</h1>
+                    <img src="/recipes/{slug}/{slug}.webp" itemprop="image"/>
+                    <li class="ingredient font-bold"><span>200 g</span> beans</li>
+                    <li class="ingredient font-bold">Salt &amp; pepper</li>
+                    <li class="direction mb-5">Boil. Serve.</li>
+                    """);
+            }
         }
         else
         {

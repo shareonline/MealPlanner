@@ -28,12 +28,11 @@ builder.Services.AddMemoryCache();
 builder.Services.AddSingleton(sp => new PhotoRecipeCache(
     Environment.GetEnvironmentVariable("STATE_DIRECTORY") is {Length: > 0} state ? Path.Combine(state, "foodhero-cache") : null,
     sp.GetRequiredService<ILogger<PhotoRecipeCache>>()));
-builder.Services.AddHttpClient<FoodHeroCatalog>(client => {
-    client.BaseAddress = new Uri("https://foodhero.org/");
+builder.Services.AddHttpClient<PhotoRecipeCatalog>(client => {
     client.Timeout = TimeSpan.FromSeconds(12);
     client.MaxResponseContentBufferSize = RecipeImageService.MaxBytes;
-    client.DefaultRequestHeaders.UserAgent.ParseAdd("MealPlanner/1.6 (+https://github.com/shareonline/MealPlanner)");
-}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("MealPlanner (+https://github.com/shareonline/MealPlanner)");
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, AutomaticDecompression = System.Net.DecompressionMethods.All });
 builder.Services.AddScoped<PlanService>();
 builder.Services.AddScoped<SettingsService>();
 builder.Services.AddDataProtection().SetApplicationName("MealPlanner");

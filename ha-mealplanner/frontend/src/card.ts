@@ -4,7 +4,7 @@ import {addDays, apiPath, label, number, plannerLanguage, prettyDate, weekEntiti
 import type {CardConfig, Hass, Meal, RecipeDetail, Week} from "./model";
 import {styles} from "./styles";
 import {calendarName, panelName} from "./elements";
-import "./photo";
+import {photoCredit} from "./photo";
 import "./editor";
 import "./panel";
 
@@ -138,7 +138,7 @@ export class MealPlannerCard extends LitElement {
     const t = this.t, r = d.recipe, portions = m.cook_servings || m.servings;
     const n = r.nutritionPerServing;
     return html`<p class="description">${r.description}</p>
-      ${r.sourceSlug ? html`<a href=${"https://foodhero.org/recipes/"+encodeURIComponent(r.sourceSlug)} target="_blank" rel="noopener">${this.locale.startsWith("en")?"Recipe and photo from Food Hero":"Opskrift og foto fra Food Hero"}</a>` : nothing}
+      ${photoCredit(r,this.locale.startsWith("en"))}
       <p class="meta">${t.serves} · ${m.servings}
         ${m.cook_servings > m.servings ? html` · ${t.cookFor} ${m.cook_servings}` : nothing}
         · ${t.prep} ${r.preparationMinutes} ${t.time} · ${t.cook} ${r.cookingMinutes} ${t.time} · ${label(t,r.difficulty)}</p>

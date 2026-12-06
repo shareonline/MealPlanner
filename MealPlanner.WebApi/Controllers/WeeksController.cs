@@ -15,7 +15,7 @@ namespace MealPlanner.WebApi.Controllers;
 [ApiController, Route("api/weeks/{start}")]
 public sealed class WeeksController(PlannerDbContext db, SettingsService settings, GenerationService generator,
     RecipeService recipes, PlanService plans, ShoppingService shopping, AiKitchen ai, LocalKitchenAgent agent, TimeProvider clock,
-    FoodHeroCatalog catalog, IllustratedRecipeService illustrated) : ControllerBase
+    PhotoRecipeCatalog catalog, IllustratedRecipeService illustrated) : ControllerBase
 {
     private static DateOnly End(DateOnly start) => start.DayNumber <= DateOnly.MaxValue.DayNumber - 6
         ? start.AddDays(6) : throw PlannerException.Invalid("Choose a valid seven-day period.");
@@ -40,7 +40,7 @@ public sealed class WeeksController(PlannerDbContext db, SettingsService setting
         await EnsureEmptyAsync(start, ct);
         var household = await settings.ReadAsync(ct);
         var prompt = DinnerPrompt.Build(start, household, language) + await recipes.ExclusionPromptAsync(ct);
-        if (withPhotos) prompt += FoodHeroCatalog.Instructions(await catalog.ForWeekAsync(household, 7, ct));
+        if (withPhotos) prompt += PhotoRecipeCatalog.Instructions(await catalog.ForWeekAsync(household, 7, ct));
         return new { prompt };
     }
 
@@ -85,7 +85,7 @@ public sealed class WeeksController(PlannerDbContext db, SettingsService setting
     {
         if (source is not ("local" or "auto" or "provider")) throw PlannerException.Invalid("Ukendt opskriftskilde.");
         prompt += await recipes.ExclusionPromptAsync(ct);
-        if (options != null) prompt += FoodHeroCatalog.Instructions(options);
+        if (options != null) prompt += PhotoRecipeCatalog.Instructions(options);
         for (var attempt = 0; ; attempt++)
         {
             var menu = source == "provider" ? null : await agent.TryGenerateAsync(prompt, ct, days);

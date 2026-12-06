@@ -55,6 +55,7 @@ public sealed record RecipeCard(Guid Id, int Revision, Guid Version, string Name
     bool IsStandard = true, string? SourceSlug = null)
 {
     public int TotalMinutes => PreparationMinutes + CookingMinutes;
+    public RecipeCredit? SourceCredit => RecipeCredit.FromSlug(SourceSlug);
 }
 
 public sealed record RecipeDetail(RecipeCard Recipe, IReadOnlyList<IngredientInput> Ingredients, IReadOnlyList<string> Steps);

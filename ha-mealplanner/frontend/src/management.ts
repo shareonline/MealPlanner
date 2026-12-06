@@ -1,13 +1,14 @@
 import {LitElement, css, html, nothing} from "lit";
+import {photoCredit} from "./photo";
 import {keyed} from "lit/directives/keyed.js";
-import {addDays, label, words} from "./model";
+import {addDays, label, words, type RecipeSource} from "./model";
 
 type Api = (request:unknown)=>Promise<unknown>;
 interface Item {id:string; name?:string; startDate?:string; endDate?:string; status?:string; version:string; favorite?:boolean; isStandard?:boolean}
 interface Page {items:Item[]; totalCount:number}
 interface Ingredient {name:string; quantity:number|null; unit:string; note?:string}
-interface Recipe extends Item {description:string; baseServings:number; preparationMinutes:number; cookingMinutes:number;
-  difficulty:string; nutritionPerServing:Record<string,number>; estimatedCostDkkPerServing?:number|null; seasonMonths:number[];tags:string[];favorite:boolean;rating?:number;imageUrl?:string;sourceSlug?:string}
+interface Recipe extends Item, RecipeSource {description:string; baseServings:number; preparationMinutes:number; cookingMinutes:number;
+  difficulty:string; nutritionPerServing:Record<string,number>; estimatedCostDkkPerServing?:number|null; seasonMonths:number[];tags:string[];favorite:boolean;rating?:number;imageUrl?:string}
 interface Detail {recipe:Recipe; ingredients:Ingredient[]; steps:string[]}
 interface Slot {date:string; mealType:string; recipeId:string; revision?:number; servings:number; leftoverFrom?:string|null}
 interface Menu extends Item {meals:Slot[]}
@@ -162,7 +163,7 @@ class Management extends LitElement {
         ${rec?tr("Ny opskrift","New recipe"):tr("Ny plan","New plan")}</button>`:nothing}</div>
       ${this.detail || this.menu ? html`<button @click=${()=>this.reset()}>‹ ${tr("Tilbage til listen","Back to list")}</button>
         ${this.detail?html`${this.thumbnail?html`<figure><img class="photo" src=${"data:image/webp;base64,"+this.thumbnail} alt=${this.detail.recipe.name||""}>
-          ${this.detail.recipe.sourceSlug?html`<figcaption><a target="_blank" rel="noopener" href=${"https://foodhero.org/recipes/"+encodeURIComponent(this.detail.recipe.sourceSlug)}>${tr("Opskrift og foto fra Food Hero","Recipe and photo from Food Hero")}</a></figcaption>`:nothing}</figure>`:nothing}
+          ${this.detail.recipe.sourceSlug?html`<figcaption>${photoCredit(this.detail.recipe,this.language.startsWith("en"))}</figcaption>`:nothing}</figure>`:nothing}
           ${keyed(this.detail,this.recipeEditor(this.detail))}`:this.planEditor(this.menu!)}`:html`
       ${rec?html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();this.term=String(new FormData(e.target as HTMLFormElement).get("q"));this.page=1;void this.run(()=>this.load());}}>
         <label>${tr("Søg i biblioteket","Search library")}<input type="search" name="q" .value=${this.term}></label>
@@ -189,8 +190,8 @@ class Management extends LitElement {
     </fieldset>${this.message||this.busy?html`<p role=${this.failed?"alert":"status"}>${this.busy?words(this.language).working:this.message}</p>`:nothing}`;
   }
 }
-if(!customElements.get("mealplanner-management-v16"))customElements.define("mealplanner-management-v16",Management);
+if(!customElements.get("mealplanner-management-v18"))customElements.define("mealplanner-management-v18",Management);
 export function managementView(language:string,edit:boolean,call:Api) {
-  return html`<mealplanner-management-v16 .language=${language} .edit=${edit} .call=${call}></mealplanner-management-v16>`;
+  return html`<mealplanner-management-v18 .language=${language} .edit=${edit} .call=${call}></mealplanner-management-v18>`;
 }
 

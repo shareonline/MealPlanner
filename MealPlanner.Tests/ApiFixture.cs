@@ -101,7 +101,7 @@ public sealed class ApiFixture : IAsyncLifetime
             builder.ConfigureServices(services =>
             {
                 services.AddSingleton<TimeProvider>(new FridayInCopenhagen());
-                services.AddHttpClient<MealPlanner.Infrastructure.Recipes.FoodHeroCatalog>().ConfigurePrimaryHttpMessageHandler(() => sources);
+                services.AddHttpClient<MealPlanner.Infrastructure.Recipes.PhotoRecipeCatalog>().ConfigurePrimaryHttpMessageHandler(() => sources);
                 services.AddDataProtection().AddKeyManagementOptions(o => o.XmlRepository = new TestKeys());
             });
             builder.ConfigureLogging(logging => logging.ClearProviders().AddConsole().AddFilter("Microsoft", LogLevel.Critical));

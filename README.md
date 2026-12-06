@@ -37,7 +37,7 @@ For new AI recipes choose a locally signed-in Codex or Claude worker, a server-s
 
 ### Opskrifter med billeder
 
-Åbn **Opskrifter og planer → Bibliotek**, beskriv retten, og vælg **Find og gem opskrift med billede**. Den gemte AI-forbindelse finder en opskrift hos Food Hero. MealPlanner gemmer ingredienser, fremgangsmåde, portioner, tid, næringsestimat, kilde og foto i din database. AI-genererede uger og udskiftning af en enkelt dag bruger også opskrifter med billeder. Containeren skal kunne hente opskrifter og billeder fra [Food Hero](https://foodhero.org/).
+Åbn **Opskrifter og planer → Bibliotek**, beskriv retten, og vælg **Find og gem opskrift med billede**. MealPlanner gemmer ingredienser, fremgangsmåde, portioner, tid, næringsestimat, kilde og foto i din database. AI-genererede uger og udskiftning af en enkelt dag bruger også opskrifter med billeder. MealPlanner prøver først Food Hero og supplerer automatisk fra Make Better Food, hvis der mangler nye retter med brugbare fotos. Giv containeren adgang til begge hjemmesider. Åbn en ret for at se originalopskriften og billedets kilde. [Food Hero](https://foodhero.org/) · [Make Better Food](https://www.makebetterfood.com/recipes/entrees/) · [Vilkår for opskrifter og fotos fra Make Better Food](https://www.makebetterfood.com/about/license.html)
 
 Vælg **Favorit** for at finde retten igen. Vælg **Standardopskrift** for at tage den med i fremtidige biblioteksuger, og tryk **Gem valg**. Nye AI-opskrifter starter uden markeringer. Eksisterende og manuelt oprettede opskrifter er som udgangspunkt standardopskrifter. Når du vælger **Opskriftsbibliotek** som ugens kilde, sammensættes ugen lokalt af standardopskrifterne uden AI-kald.
 

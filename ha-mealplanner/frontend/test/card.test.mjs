@@ -412,7 +412,7 @@ test("household settings, member roles and recipe creation use the management AP
       const membership={users:[{id:"1",name:"Anna"}],grants:[]};
       const illustrated={recipe:{id:"found",version:"v1",name:"Bønnegryde",description:"",baseServings:2,preparationMinutes:10,
         cookingMinutes:15,difficulty:"Easy",nutritionPerServing:{calories:500},tags:[],seasonMonths:[],favorite:false,isStandard:false,
-        imageUrl:"/api/recipes/found/image",sourceSlug:"bean-stew"},ingredients:[],steps:[]};
+        imageUrl:"/api/recipes/found/image",sourceSlug:"mbf_bean-stew",sourceCredit:{name:"Make Better Food · Kevin Conroy",url:"https://www.makebetterfood.com/recipes/bean-stew/",license:"CC BY-NC-SA 3.0",licenseUrl:"https://creativecommons.org/licenses/by-nc-sa/3.0/"}},ingredients:[],steps:[]};
       window.writes=[];
       panel.hass={...window.home,user:{is_admin:true},fetchWithAuth:async(path,opts)=>{
         const action=new URL(path,location.href).pathname.split("/").pop();
@@ -450,7 +450,8 @@ test("household settings, member roles and recipe creation use the management AP
     await page.getByRole("button",{name:/Tilbage til listen/}).click();
     await page.getByLabel("Ønske til en ny AI-opskrift").fill("En gryde med bønner");
     await page.getByRole("button",{name:"Find og gem opskrift med billede"}).click();
-    assert.equal(await page.getByRole("link",{name:/fra Food Hero/}).getAttribute("href"),"https://foodhero.org/recipes/bean-stew");
+    assert.equal(await page.getByRole("link",{name:/fra Make Better Food/}).getAttribute("href"),"https://www.makebetterfood.com/recipes/bean-stew/");
+    assert.equal(await page.getByRole("link",{name:"CC BY-NC-SA 3.0"}).getAttribute("href"),"https://creativecommons.org/licenses/by-nc-sa/3.0/");
     assert.equal(await page.getByRole("img",{name:"Bønnegryde"}).evaluate(async img=>{await img.decode();return img.naturalWidth;}),16);
     assert.equal(await page.getByLabel(/Standardopskrift ·/).isChecked(),false);
     await page.getByLabel("Favorit",{exact:true}).check();

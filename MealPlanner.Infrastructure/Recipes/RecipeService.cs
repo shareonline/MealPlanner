@@ -29,7 +29,7 @@ public sealed class RecipeService(PlannerDbContext db, TimeProvider clock)
     {
         var existing = await Latest.Select(r => new { r.Name, r.Recipe.SourceSlug }).ToListAsync(ct);
         var titles = existing.Select(r => DishKey(r.Name)).ToHashSet();
-        var sources = existing.Where(r => r.SourceSlug != null).Select(r => r.SourceSlug!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var sources = existing.Where(r => r.SourceSlug != null).Select(r => DishKey(RecipeCredit.DishSlug(r.SourceSlug!))).ToHashSet();
         var detailed = proposed.Where(r => r.Ingredients.Length >= 2).ToArray();
         var sizes = detailed.Select(r => r.Ingredients.Length).Distinct().ToArray();
         var fingerprints = new HashSet<string>();
@@ -42,7 +42,7 @@ public sealed class RecipeService(PlannerDbContext db, TimeProvider clock)
             foreach (var candidate in candidates) fingerprints.Add(ContentKey(candidate.Ingredients, candidate.Steps));
         }
         foreach (var recipe in proposed)
-            if (!titles.Add(DishKey(recipe.Name)) || (recipe.SourceSlug != null && !sources.Add(recipe.SourceSlug)) ||
+            if (!titles.Add(DishKey(recipe.Name)) || (recipe.SourceSlug != null && !sources.Add(DishKey(RecipeCredit.DishSlug(recipe.SourceSlug)))) ||
                 (recipe.Ingredients.Length >= 2 && !fingerprints.Add(ContentKey(recipe.Ingredients.Select(i => i.Name), recipe.Steps))))
                 throw PlannerException.Conflict($"Retten findes allerede i biblioteket eller i forslaget: {recipe.Name}.");
     }

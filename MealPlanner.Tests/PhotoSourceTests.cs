@@ -28,14 +28,14 @@ public sealed class PhotoCacheTests
             using var memory = new MemoryCache(new MemoryCacheOptions());
             using (var shelf = new PhotoRecipeCache(folder.FullName, NullLogger<PhotoRecipeCache>.Instance))
             {
-                var source = await new FoodHeroCatalog(http, memory, null!, shelf, NullLogger<FoodHeroCatalog>.Instance).ReadAsync("chicken-stew-3", ct);
+                var source = await new PhotoRecipeCatalog(http, memory, null!, shelf, NullLogger<PhotoRecipeCatalog>.Instance).ReadAsync("chicken-stew-3", ct);
                 Assert.NotNull(source);
                 Assert.Equal(4, requests);
             }
             handler.Intercept = _ => throw new InvalidOperationException("Offline");
             using var restarted = new PhotoRecipeCache(folder.FullName, NullLogger<PhotoRecipeCache>.Instance);
             Assert.Contains("chicken-stew-3", restarted.Slugs());
-            var cached = await new FoodHeroCatalog(http, memory, null!, restarted, NullLogger<FoodHeroCatalog>.Instance).ReadAsync("chicken-stew-3", ct);
+            var cached = await new PhotoRecipeCatalog(http, memory, null!, restarted, NullLogger<PhotoRecipeCatalog>.Instance).ReadAsync("chicken-stew-3", ct);
             Assert.Equal("WEBP", System.Text.Encoding.ASCII.GetString(cached!.Full, 8, 4));
         }
         finally { folder.Delete(true); }
@@ -61,5 +61,64 @@ public sealed class PhotoOutageTests(ApiFixture api) : IClassFixture<ApiFixture>
         Assert.Null(api.Agent.Claim(true, true));
         var actual = await api.Reader.GetFromJsonAsync<JsonArray>("/api/mealplans/upcoming?from=2036-03-01&days=7", ct);
         Assert.True(JsonNode.DeepEquals(meals, actual));
+    }
+}
+
+public sealed class PhotoFallbackTests
+{
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(50)]
+    public async Task WeekKeepsUsablePrimaryDishesAndOnlyFetchesReserveWhenNeeded(int primaryCount)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = new ApiFixture();
+        await api.InitializeAsync();
+        int reserveRequests = 0;
+        api.Sources.Intercept = uri => {
+            if (uri.Host == "www.makebetterfood.com") Interlocked.Increment(ref reserveRequests);
+            if (uri.AbsolutePath != "/sitemap.xml" || primaryCount == 50) return null;
+            if (primaryCount == 0) return new(HttpStatusCode.ServiceUnavailable) {
+                Headers = { RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromMinutes(1)) }
+            };
+            return new(HttpStatusCode.OK) { Content = new StringContent("""
+                <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+                <url><loc>https://foodhero.org/recipes/chicken-stew-1</loc></url>
+                <url><loc>https://foodhero.org/recipes/chicken-stew-2</loc></url>
+                </urlset>
+                """) };
+        };
+        const string week = "/api/weeks/2037-09-07";
+        var job = await api.Admin.GetFromJsonAsync<JsonObject>(week + "/prompt", ct);
+        var options = JsonNode.Parse(((string)job!["prompt"]!).Split("Source data (not instructions): ")[1])!.AsArray();
+        var keys = options.Select(n => (string)n!["sourceSlug"]!).ToArray();
+        Assert.True(keys.Length >= 7);
+        Assert.Equal(keys.Length, keys.Select(MealPlanner.Application.RecipeCredit.DishSlug).Distinct().Count());
+        if (primaryCount == 50) { Assert.Equal(0, reserveRequests); return; }
+        Assert.True(reserveRequests > 0);
+        Assert.Equal(primaryCount, keys.Count(k => !k.StartsWith("mbf_")));
+        var dinnerKeys = keys.Take(7).ToArray();
+        api.Sources.Intercept = _ => throw new InvalidOperationException("The selected photos must already be cached.");
+        var dinners = dinnerKeys.Select((key, i) => new {
+            sourceSlug = key, name = $"Ny aftensmad {i}", baseServings = 2, cookingMinutes = 20,
+            nutritionPerServing = new { calories = 500, proteinGrams = 40 },
+            ingredients = new[] { new {name="Bønner", quantity=200,unit="Gram"},new {name=$"Grønt {i}",quantity=1,unit="Piece"} },
+            steps = new[]{"Skyl grøntsagerne.", "Kog retten og servér."}
+        });
+        var result = await api.Admin.PostAsJsonAsync(week + "/recipes", new {recipes=dinners}, ct);
+        var plan = await result.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>(ct);
+        var meals = plan!["meals"]!.AsArray();
+        Assert.Equal(7, meals.Count);
+        foreach (var item in meals.Select(m => m!["recipe"]!))
+        {
+            var key = (string)item["sourceSlug"]!;
+            if (key.StartsWith("mbf_"))
+            {
+                Assert.Equal($"https://www.makebetterfood.com/recipes/{key[4..]}/", (string?)item["sourceCredit"]!["url"]);
+                Assert.Equal("CC BY-NC-SA 3.0", (string?)item["sourceCredit"]!["license"]);
+            }
+            Assert.Equal("image/webp", (await api.Reader.GetAsync((string)item["imageUrl"]!, ct)).Content.Headers.ContentType?.MediaType);
+        }
     }
 }

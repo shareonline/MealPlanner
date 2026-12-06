@@ -1,5 +1,13 @@
 import {LitElement, css, html, nothing} from "lit";
-import type {Hass} from "./model";
+import type {Hass, RecipeSource} from "./model";
+
+export function photoCredit(recipe:RecipeSource, english:boolean) {
+  const credit = recipe.sourceCredit ?? (recipe.sourceSlug && /^[a-z0-9-]+$/.test(recipe.sourceSlug)
+    ? {name:"Food Hero",url:"https://foodhero.org/recipes/"+recipe.sourceSlug,license:"",licenseUrl:""} : undefined);
+  if (!credit?.url.startsWith("https://")) return nothing;
+  return html`<a href=${credit.url} target="_blank" rel="noopener">${english?"Adapted recipe and photo from":"Tilpasset opskrift og foto fra"} ${credit.name}</a>
+    ${credit.licenseUrl?.startsWith("https://") ? html` · <a href=${credit.licenseUrl} target="_blank" rel="noopener license">${credit.license}</a>` : nothing}`;
+}
 
 export class MealPhoto extends LitElement {
   static properties = {path:{}, version:{}, alt:{}, url:{state:true}};

@@ -52,24 +52,29 @@ public sealed class RecipesController(RecipeService recipes, AiKitchen ai, Setti
     }
 
     [HttpPost("discover"), Authorize(Policy = "Edit")]
-    public async Task<RecipeDetail> Discover(RecipePrompt prompt, [FromServices] FoodHeroCatalog catalog,
+    public async Task<RecipeDetail> Discover(RecipePrompt prompt, [FromServices] PhotoRecipeCatalog catalog,
         [FromServices] IllustratedRecipeService library, CancellationToken ct)
     {
-        var available = (await catalog.AvailableAsync(ct)).ToList();
         var household = await settings.ReadAsync(ct);
         var exclusions = await recipes.ExclusionPromptAsync(ct);
-        for (var attempt = 0; attempt < 2 && available.Count > 0; attempt++)
+        await foreach (var keys in catalog.AvailableSourcesAsync(ct))
         {
-            var slug = await ai.FindRecipeSourceAsync(prompt.Description, available.ToArray(), ct);
-            available.Remove(slug);
-            PhotoRecipe? source;
-            try { source = await catalog.ReadAsync(slug, ct); }
-            catch (PlannerException ex) when (ex.Target == "photo_source" && attempt == 0) { continue; }
-            if (source is null) continue;
-            var result = await ai.SuggestRecipeAsync(prompt.Description + exclusions + FoodHeroCatalog.Instructions([source]), household, ct);
-            if (!TryValidateModel(result)) throw new PlannerException(502, "AI returnerede en ufuldstændig opskrift.");
-            try { return await library.SaveAsync(result, [source], ct); }
-            catch (PlannerException ex) when (attempt == 0 && ex.Status is 400 or 409 or 413 or 415 or 422) { }
+            var available = keys.ToList();
+            for (var attempt = 0; attempt < 2 && available.Count > 0; attempt++)
+            {
+                string slug;
+                try { slug = await ai.FindRecipeSourceAsync(prompt.Description, available.ToArray(), ct); }
+                catch (PlannerException ex) when (ex.Status == 422) { break; }
+                available.Remove(slug);
+                PhotoRecipe? source;
+                try { source = await catalog.ReadAsync(slug, ct); }
+                catch (PlannerException ex) when (ex.Target == "photo_source") { continue; }
+                if (source is null) continue;
+                var result = await ai.SuggestRecipeAsync(prompt.Description + exclusions + PhotoRecipeCatalog.Instructions([source]), household, ct);
+                if (!TryValidateModel(result)) throw new PlannerException(502, "AI returnerede en ufuldstændig opskrift.");
+                try { return await library.SaveAsync(result, [source], ct); }
+                catch (PlannerException ex) when (ex.Status is 409 or 422) { }
+            }
         }
         throw new PlannerException(422, "Der blev ikke fundet en ny opskrift med et brugbart billede.");
     }
