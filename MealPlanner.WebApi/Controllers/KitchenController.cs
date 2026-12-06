@@ -50,7 +50,7 @@ public sealed class KitchenController(KitchenConfiguration configuration, Planne
     {
         var household = await settings.ReadAsync(ct);
         var prompt = DinnerPrompt.Build(settings.Today(household), household, language, days: 1);
-        var result = await agent.TryGenerateAsync(prompt, ct, days: 1, containerCodexOnly: true)
+        var result = await agent.TryGenerateAsync(prompt, ct, days: 1, containerCodexOnly: true, waitForWorker: true)
             ?? throw new PlannerException(503, "Containerens Codex-agent er offline. Kør mealplanner codex setup i containeren.");
         if (result.Recipes is not [RecipeInput recipe] || !TryValidateModel(recipe))
             throw new PlannerException(502, "Codex-agenten returnerede en ufuldstændig opskrift.");

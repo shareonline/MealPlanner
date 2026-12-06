@@ -1,5 +1,8 @@
 """Exercise the release in Debian systemd with a simulated personal Codex login."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import json
+import time
 import importlib.machinery
 import importlib.util
 import os
@@ -150,6 +153,24 @@ def exercise_codex():
             assert m.local_api("GET", "recipes", admin)["totalCount"] == before
             assert m.local_api("GET", calendar, admin) == meals
             m.local_api("POST", "weeks/2035-05-05/generate?source=library", admin)
+            # Exercise the installed worker with a week longer than the presence window.
+            req = Request(f"http://127.0.0.1:{m.PORT}/api/weeks/2036-06-07/generate?source=provider&withPhotos=false",
+                          method="POST", headers={"Authorization": "Bearer " + admin})
+            def generate_week():
+                with urlopen(req, timeout=90) as reply:
+                    return json.load(reply)
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                generation = pool.submit(generate_week)
+                for _ in range(20):
+                    if m.local_api("GET", "kitchen/connection", admin)["containerBusy"]:
+                        break
+                    time.sleep(0.5)
+                else:
+                    raise AssertionError("Container did not pick up the week")
+                time.sleep(32)
+                state = m.local_api("GET", "kitchen/connection", admin)
+                assert state["containerOnline"] and state["containerBusy"]
+                assert len(generation.result()["meals"]) == 7
             draft = m.local_api("POST", "mealplans/generate", admin, {"startDate":"2035-05-12","days":2,"useAi":True})
             assert len(draft["meals"]) == 2
         finally:

@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import sys
+import time
 
 assert sys.argv[1] == "exec"
 prompt = sys.stdin.read()
@@ -15,6 +16,11 @@ if "Create one practical recipe" in prompt:
 elif "Choose one recipe ID" in prompt:
     data = json.loads(prompt.split("\n", 1)[1])
     result = {"ids": [day["choices"][0]["id"] for day in data["menu"]]}
+elif "Create seven different dinner recipes" in prompt:
+    assert "Generate the requested dinners" not in prompt  # same recipe-job protocol as the connection test
+    time.sleep(40)
+    result = {"recipes": [dict(recipe, name=f"Testret {i}", ingredients=[
+        {"name": f"Bønner {i}", "quantity": 300, "unit": "Gram"}]) for i in range(7)]}
 else:
     assert "Create one dinner recipe" in prompt
     result = {"recipes": [recipe if "Danish" in prompt else {}]}

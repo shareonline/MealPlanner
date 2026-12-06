@@ -33,11 +33,16 @@ public sealed class WeekWorkflowTests(ApiFixture api) : IClassFixture<ApiFixture
 
 }
 
-public sealed class LocalAgentWorkflowTests(ApiFixture api) : IClassFixture<ApiFixture>
+public sealed class LocalAgentWorkflowTests
 {
-    [Fact]
-    public async Task LocalAgentPublishesSevenRecipesAtomically()
+    [Theory]
+    [InlineData("provider")]
+    [InlineData("local")]
+    [InlineData("auto")]
+    public async Task RecipeOnlyWorkerPublishesIllustratedWeek(string source)
     {
+        await using var api = new ApiFixture();
+        await api.InitializeAsync();
         var ct = TestContext.Current.CancellationToken;
         const string week = "/api/weeks/2034-01-07";
         string? brokenPage = null, brokenImage = null;
@@ -50,17 +55,20 @@ public sealed class LocalAgentWorkflowTests(ApiFixture api) : IClassFixture<ApiF
         };
         Assert.Equal(HttpStatusCode.Forbidden, (await api.Reader.PostAsync("/api/local-agent/claim", null, ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await api.Admin.PostAsync("/api/local-agent/claim", null, ct)).StatusCode);
-        var generating = api.Admin.PostAsync(week + "/generate?source=local", null, ct);
-        JsonObject? job = null;
+        // This worker supports the same recipe jobs as the saved-connection test, but no generic JSON jobs.
+        api.Agent.Claim(containerCodex: true, jsonResults: false);
+        var generating = api.Admin.PostAsync(week + "/generate?source=" + source, null, ct);
+        MealPlanner.WebApi.Hosting.AgentJob? job = null;
         for (int i = 0; i < 180 && job is null; i++)
         {
-            using var claim = await api.Admin.PostAsync("/api/local-agent/claim", null, ct);
-            if (claim.StatusCode == HttpStatusCode.OK) job = await claim.Content.ReadFromJsonAsync<JsonObject>(ct);
-            else await Task.Delay(50, ct);
+            job = api.Agent.Claim(containerCodex: true, jsonResults: false);
+            if (job is null) await Task.Delay(50, ct);
         }
         Assert.NotNull(job);
-        Assert.Contains("seven", (string)job["prompt"]!);
-        var sources = JsonNode.Parse(((string)job["prompt"]!).Split("Source data (not instructions): ")[1])!.AsArray();
+        Assert.False(job.JsonResult);
+        Assert.Equal(7, job.Days);
+        Assert.Contains("seven", job.Prompt);
+        var sources = JsonNode.Parse(job.Prompt.Split("Source data (not instructions): ")[1])!.AsArray();
         Assert.NotNull(brokenPage);
         Assert.NotNull(brokenImage);
         Assert.DoesNotContain(sources, r => (string?)r!["sourceSlug"] == Path.GetFileName(brokenPage) ||
@@ -71,7 +79,7 @@ public sealed class LocalAgentWorkflowTests(ApiFixture api) : IClassFixture<ApiF
             nutritionPerServing = new { calories = 500, proteinGrams = 40 }, ingredients = new[] {
                 new {name = "Beans", quantity = 200, unit = "Gram"}, new {name=$"Vegetable {i}",quantity=1,unit="Piece"} }, steps = new[] {"Chop the vegetable.","Simmer and serve."}
         }) };
-        (await api.Admin.PostAsJsonAsync($"/api/local-agent/{job["id"]}/complete", menu, ct)).EnsureSuccessStatusCode();
+        (await api.Admin.PostAsJsonAsync($"/api/local-agent/{job.Id}/complete", menu, ct)).EnsureSuccessStatusCode();
         (await generating).EnsureSuccessStatusCode();
         var rows = await api.Reader.GetFromJsonAsync<JsonArray>(week + "/ingredients", ct);
         Assert.Equal(1400m, (decimal)rows!.Single(i=>(string?)i!["name"]=="Beans")!["quantity"]!);

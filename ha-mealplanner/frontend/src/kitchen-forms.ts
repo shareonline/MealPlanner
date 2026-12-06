@@ -5,7 +5,7 @@ import {version} from "../../../custom_components/mealplanner/manifest.json";
 
 export type Translate = (danish:string, english:string) => string;
 export interface Connection {
-  provider:string; version:string; model:string; imageModel:string; scheduledAi:boolean; endpoint:string; hasKey:boolean; serverTarget?:string; containerOnline:boolean; workerOnline:boolean
+  provider:string; version:string; model:string; imageModel:string; scheduledAi:boolean; endpoint:string; hasKey:boolean; serverTarget?:string; containerOnline:boolean; containerBusy?:boolean; workerOnline:boolean
 }
 export interface Member {id:string; name:string; role?:string; hasToken?:boolean}
 export interface Membership {users:Member[]; grants:Member[]}
@@ -41,7 +41,7 @@ export function aiForm(c:Connection, provider:string, tr:Translate, actions:Conn
         ["local",tr("Lokal AI-server (OpenAI-kompatibel)","Local AI server (OpenAI compatible)")]].map(([v,n])=>
         html`<option value=${v} ?selected=${provider===v}>${n}</option>`)}</select></label>
     ${server ? html`<div class="server-status">${c.serverTarget === "codex" ? html`<strong>${tr("Codex i containeren","Codex in the container")}</strong>
-        <span>${c.containerOnline ? tr("Tilsluttet · bruger dit Codex-login","Connected · using your Codex login") : tr("Offline · tjek tjenesten mealplanner-codex i containeren","Offline · check the mealplanner-codex service in the container")}</span>` :
+        <span>${c.containerOnline && c.containerBusy ? tr("Tilsluttet · arbejder på en opgave","Connected · working on a request") : c.containerOnline ? tr("Tilsluttet · bruger dit Codex-login","Connected · using your Codex login") : tr("Offline · tjek tjenesten mealplanner-codex i containeren","Offline · check the mealplanner-codex service in the container")}</span>` :
         c.serverTarget === "none" ? html`<span>${tr("Forbind Codex ved at køre","Connect Codex by running")} <code>mealplanner codex setup</code> ${tr("i containeren, eller vælg en udbyder ovenfor.","in the container, or choose a provider above.")}</span>` :
         c.serverTarget ? html`<strong>${c.serverTarget === "anthropic" ? "Anthropic (Claude)" : "OpenAI"}</strong><span>${tr("Bruger serverens model og API-nøgle.","Using the server’s model and API key.")}</span>` :
         tr("Opdatér containeren med mealplanner update for at se serverens forbindelse.","Run mealplanner update in the container to see its connection.")}</div>` : html`
@@ -59,7 +59,7 @@ export function aiForm(c:Connection, provider:string, tr:Translate, actions:Conn
     ${actions.dirty ? html`<small>${tr("Gem ændringerne for at teste dem.","Save your changes to test them.")}</small>` : nothing}</fieldset></form>
     ${actions.feedback}
     <details class="agent-options"><summary>${tr("Agentopsætning og nøgler","Agent setup and keys")}</summary>
-    <p>${c.workerOnline ? tr("MealPlanner har kontakt med en lokal agent.","A local agent has checked in.") : tr("Ingen lokal agent har meldt sig de seneste 20 sekunder.","No local agent has checked in during the last 20 seconds.")}</p>
+    <p>${c.workerOnline ? tr("MealPlanner har kontakt med en lokal agent.","A local agent has checked in.") : tr("MealPlanner venter på kontakt fra en lokal agent.","Waiting for a local agent to check in.")}</p>
     <p>${tr("Opsæt Codex i containeren med","Set up container Codex with")} <code>mealplanner codex setup</code>.</p>
     ${!server || c.serverTarget!=="codex" ? html`<button type="button" ?disabled=${actions.busy} @click=${()=>actions.test(true)}>${tr("Test Codex i containeren","Test Codex in the container")}</button>` : nothing}
     <p>${tr("Opret en agentnøgle, hvis du vil forbinde Codex eller Claude på en anden computer.","Create a worker key to connect Codex or Claude on another computer.")}</p>

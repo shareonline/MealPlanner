@@ -145,7 +145,7 @@ class WeekView(HomeAssistantView):
                 if write:
                     await coordinator.async_refresh()
             elif action == "edit":
-                result = await client.request("POST", f"weeks/{start}/edit", body=body, timeout=560)
+                result = await client.request("POST", f"weeks/{start}/edit", body=body, timeout=840)
                 await coordinator.async_refresh()
             elif action == "manage":
                 from .management import manage
@@ -189,14 +189,14 @@ class WeekView(HomeAssistantView):
                 if source in ("library", "provider", "local", "auto"):
                     try:
                         await client.request("POST", f"weeks/{start}/generate",
-                                             params={"source": source, "language": language, **photo_option}, timeout=560)
+                                             params={"source": source, "language": language, **photo_option}, timeout=840)
                     except RequestRejected as err:
                         if err.status != 409 or body.get("expected") != [] or "overlap" not in str(err).lower():
                             raise
                         # The visible week can be empty within a longer published plan.
                         await client.request("POST", f"weeks/{start}/edit",
                                              body={"action":"week", "expected":[], "source":source, "language":language,
-                                                   "withPhotos":body.get("withPhotos") is not False}, timeout=560)
+                                                   "withPhotos":body.get("withPhotos") is not False}, timeout=840)
                 else:
                     raise ValueError
                 await coordinator.async_refresh()
@@ -210,6 +210,10 @@ class WeekView(HomeAssistantView):
         except RequestRejected as err:
             if err.target == "photo_source" and action in ("edit", "generate"):
                 return web.json_response({"code":"photo_source"}, status=err.status)
+            if err.target == "local_agent" and action in ("edit", "generate"):
+                code = {409: "agent_busy", 502: "agent_failed", 503: "agent_no_pickup", 504: "agent_timeout"}.get(err.status)
+                if code:
+                    return web.json_response({"code": code}, status=err.status)
             if action == "codex-test" or (action == "connection-test" and err.target == "codex"):
                 code = {409: "codex_busy", 502: "codex_failed", 503: "codex_offline", 504: "codex_timeout"}.get(err.status)
                 if code:

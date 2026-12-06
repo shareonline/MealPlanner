@@ -32,7 +32,7 @@ public sealed class KitchenConfiguration(PlannerDbContext db, IDataProtectionPro
         var row = await db.KitchenConnections.AsNoTracking().SingleAsync(ct);
         return new { row.Provider, row.Model, row.ImageModel, row.Endpoint, row.Version, hasKey = row.ProtectedKey is not null,
             scheduledAi = row.ScheduledAi ?? config.GetValue<bool>("OpenAI:UseForScheduledPlans"),
-            workerOnline = worker.Online, containerOnline = worker.ContainerOnline, serverTarget = ServerTarget,
+            workerOnline = worker.Online, containerOnline = worker.ContainerOnline, containerBusy = worker.ContainerBusy, serverTarget = ServerTarget,
             environmentConfigured = ServerTarget != "none" };
     }
 

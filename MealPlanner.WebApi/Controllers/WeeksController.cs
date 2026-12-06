@@ -15,7 +15,7 @@ namespace MealPlanner.WebApi.Controllers;
 [ApiController, Route("api/weeks/{start}")]
 public sealed class WeeksController(PlannerDbContext db, SettingsService settings, GenerationService generator,
     RecipeService recipes, PlanService plans, ShoppingService shopping, AiKitchen ai, LocalKitchenAgent agent, TimeProvider clock,
-    PhotoRecipeCatalog catalog, IllustratedRecipeService illustrated) : ControllerBase
+    PhotoRecipeCatalog catalog, IllustratedRecipeService illustrated, KitchenConfiguration configuration) : ControllerBase
 {
     private static DateOnly End(DateOnly start) => start.DayNumber <= DateOnly.MaxValue.DayNumber - 6
         ? start.AddDays(6) : throw PlannerException.Invalid("Choose a valid seven-day period.");
@@ -51,7 +51,6 @@ public sealed class WeeksController(PlannerDbContext db, SettingsService setting
         if (source is "provider" or "local" or "auto")
         {
             var household = await settings.ReadAsync(ct);
-            if (source == "local" && !agent.Online) throw new PlannerException(503, "Start den lokale MealPlanner-agent og prøv igen.");
             var options = withPhotos ? await catalog.ForWeekAsync(household, 7, ct) : null;
             var (menu, origin) = await Suggest(DinnerPrompt.Build(start, household, language), source, 7, options, ct);
             return await SaveMenu(start, menu, household, origin, ct, options);
@@ -88,10 +87,25 @@ public sealed class WeeksController(PlannerDbContext db, SettingsService setting
         if (options != null) prompt += PhotoRecipeCatalog.Instructions(options);
         for (var attempt = 0; ; attempt++)
         {
-            var menu = source == "provider" ? null : await agent.TryGenerateAsync(prompt, ct, days);
-            var origin = menu is null ? "AI provider" : "Local agent";
-            if (menu is null && source == "local") throw new PlannerException(503, "Start den lokale MealPlanner-agent og prøv igen.");
-            menu ??= await ai.SuggestWeekAsync(prompt, ct);
+            WeekRecipes? menu = null;
+            var origin = "Local agent";
+            if (source != "provider")
+                menu = await agent.TryGenerateAsync(prompt, ct, days, waitForWorker: source == "local");
+            if (menu is null)
+            {
+                if (source == "local")
+                    throw new PlannerException(503, "Ingen lokal agent hentede opgaven. Kontrollér agentens status.", "local_agent");
+                if (await configuration.SavedTargetAsync(ct) == "codex")
+                {
+                    menu = await agent.TryGenerateAsync(prompt, ct, days, containerCodexOnly: true, waitForWorker: true)
+                        ?? throw new PlannerException(503, "Containerens Codex-agent hentede ikke opgaven. Kør systemctl status mealplanner-codex --no-pager i containeren.", "local_agent");
+                }
+                else
+                {
+                    menu = await ai.SuggestWeekAsync(prompt, ct);
+                    origin = "AI provider";
+                }
+            }
             if (!TryValidateModel(menu) || menu.Recipes.Length != days || menu.Recipes.Any(r => r is null))
                 throw new PlannerException(502, "AI-udbyderen returnerede en ufuldstændig madplan.");
             try { await recipes.EnsureNewAsync(menu.Recipes, ct); return (menu, origin); }

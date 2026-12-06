@@ -7,78 +7,121 @@ namespace MealPlanner.WebApi.Hosting;
 public sealed class LocalKitchenAgent(TimeProvider clock)
 {
     private readonly object gate = new();
-    private DateTimeOffset seen;
-    private DateTimeOffset containerCodexSeen;
-    private DateTimeOffset jsonWorkerSeen;
-    private bool requiresContainerCodex;
-    private AgentJob? job;
+    private DateTimeOffset seen, containerCodexSeen, jsonWorkerSeen;
+    private Pending? active;
     private sealed record Reply(WeekRecipes? Menu = null, JsonElement? Json = null);
-    private TaskCompletionSource<Reply>? result;
-    private bool claimed;
+    private sealed class Pending(AgentJob job, bool containerOnly)
+    {
+        public AgentJob Job { get; } = job;
+        public bool ContainerOnly { get; } = containerOnly;
+        public bool ClaimedByContainer { get; set; }
+        public bool CanReturnJson { get; set; }
+        public TaskCompletionSource Pickup { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<Reply> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
-    public bool Online { get { lock (gate) return clock.GetUtcNow() - seen <= TimeSpan.FromSeconds(20); } }
-    public bool ContainerOnline { get { lock (gate) return clock.GetUtcNow() - containerCodexSeen <= TimeSpan.FromSeconds(20); } }
+    private bool Recent(DateTimeOffset contact) => contact != default && clock.GetUtcNow() - contact <= TimeSpan.FromSeconds(30);
+    public bool Online { get { lock (gate) return Recent(seen); } }
+    public bool ContainerOnline { get { lock (gate) return Recent(containerCodexSeen); } }
+    public bool ContainerBusy { get { lock (gate) return active is { ClaimedByContainer: true } p && !p.Result.Task.IsCompleted; } }
     public bool ContainerConfigured
     {
         get { lock (gate) return containerCodexSeen != default || File.Exists("/etc/systemd/system/mealplanner-codex.service"); }
+    }
+
+    private void Contact(bool container, bool json)
+    {
+        seen = clock.GetUtcNow();
+        if (container) containerCodexSeen = seen;
+        if (container && json) jsonWorkerSeen = seen;
     }
 
     public AgentJob? Claim(bool containerCodex = false, bool jsonResults = false)
     {
         lock (gate)
         {
-            seen = clock.GetUtcNow();
-            if (containerCodex) containerCodexSeen = seen;
-            if (containerCodex && jsonResults) jsonWorkerSeen = seen;
-            if (job is null || claimed || (requiresContainerCodex && !containerCodex) || (job.JsonResult && !jsonResults)) return null;
-            claimed = true;
-            return job;
+            Contact(containerCodex, jsonResults);
+            if (active is not {} p || p.Pickup.Task.IsCompleted || (p.ContainerOnly && !containerCodex) ||
+                (p.Job.JsonResult && !jsonResults)) return null;
+            p.ClaimedByContainer = containerCodex;
+            p.CanReturnJson = jsonResults;
+            p.Pickup.SetResult();
+            return p.Job;
         }
     }
 
-    public async Task<WeekRecipes?> TryGenerateAsync(string prompt, CancellationToken ct, int days = 7, bool containerCodexOnly = false)
-        => (await Dispatch(prompt, ct, days, containerCodexOnly, false))?.Menu;
+    private Pending Claimed(Guid id)
+    {
+        if (active is not {} p || p.Job.Id != id || !p.Pickup.Task.IsCompleted || p.Result.Task.IsCompleted)
+            throw PlannerException.Missing("Active generation");
+        Contact(p.ClaimedByContainer, p.CanReturnJson);
+        return p;
+    }
+
+    public void Heartbeat(Guid id) { lock (gate) Claimed(id); }
+
+    public async Task<WeekRecipes?> TryGenerateAsync(string prompt, CancellationToken ct, int days = 7,
+        bool containerCodexOnly = false, bool waitForWorker = false)
+        => (await Dispatch(prompt, ct, days, containerCodexOnly, false, waitForWorker))?.Menu;
 
     public async Task<JsonElement> GenerateJsonAsync(string prompt, CancellationToken ct)
-        => (await Dispatch(prompt, ct, 0, true, true))?.Json
-            ?? throw new PlannerException(503, "Containerens Codex-agent er offline eller skal opdateres med mealplanner update.");
+        => (await Dispatch(prompt, ct, 0, true, true, ContainerConfigured))?.Json
+            ?? throw new PlannerException(503, "Containerens agent hentede ikke opgaven. Kontrollér agentens status og version med systemctl status mealplanner-codex --no-pager.");
 
-    private async Task<Reply?> Dispatch(string prompt, CancellationToken ct, int days, bool containerCodexOnly, bool jsonResult)
+    private async Task<Reply?> Dispatch(string prompt, CancellationToken ct, int days, bool containerOnly, bool json,
+        bool waitForWorker)
     {
-        TaskCompletionSource<Reply> pending;
+        Pending p;
         lock (gate)
         {
-            if (job is not null) throw PlannerException.Conflict("The local agent is already preparing a week.");
-            var lastSeen = jsonResult ? jsonWorkerSeen : containerCodexOnly ? containerCodexSeen : seen;
-            if (clock.GetUtcNow() - lastSeen > TimeSpan.FromSeconds(20)) return null;
-            job = new(Guid.NewGuid(), prompt, days, jsonResult);
-            requiresContainerCodex = containerCodexOnly;
-            claimed = false;
-            result = pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (active != null) throw new PlannerException(409, "Den lokale agent arbejder allerede på en opgave.", "local_agent");
+            var contact = json ? jsonWorkerSeen : containerOnly ? containerCodexSeen : seen;
+            if (!waitForWorker && !Recent(contact)) return null;
+            active = p = new(new(Guid.NewGuid(), prompt, days, json), containerOnly);
         }
-        try { return await pending.Task.WaitAsync(TimeSpan.FromSeconds(175), ct); }
-        catch (TimeoutException) { throw new PlannerException(504, "The local agent did not finish in time."); }
-        finally { lock (gate) { job = null; result = null; } }
+        try
+        {
+            try { await p.Pickup.Task.WaitAsync(TimeSpan.FromSeconds(15), clock, ct); }
+            catch (TimeoutException)
+            {
+                lock (gate)
+                {
+                    if (!p.Pickup.Task.IsCompleted) { active = null; return null; }
+                }
+            }
+            // Start the execution deadline at pickup. The worker allows five minutes for a full week.
+            return await p.Result.Task.WaitAsync(TimeSpan.FromSeconds(days > 1 ? 320 : 175), clock, ct);
+        }
+        catch (TimeoutException) { throw TimedOut(); }
+        finally { lock (gate) { if (active == p) active = null; } }
+    }
+
+    private static PlannerException TimedOut() => new(504, "Den lokale agent hentede opgaven, men nåede ikke at afslutte den.", "local_agent");
+
+    public void Fail(Guid id, bool timedOut)
+    {
+        lock (gate) Claimed(id).Result.SetException(timedOut ? TimedOut() :
+            new PlannerException(502, "Agenten kunne ikke levere det ønskede resultat.", "local_agent"));
     }
 
     public void Complete(Guid id, WeekRecipes? menu)
     {
-        Finish(id, menu is null ? null : new Reply(Menu: menu));
+        if (menu is null) { Fail(id, false); return; }
+        Finish(id, new Reply(Menu: menu));
     }
 
     public void CompleteJson(Guid id, JsonElement json) => Finish(id, new Reply(Json: json));
 
-    private void Finish(Guid id, Reply? reply)
+    private void Finish(Guid id, Reply reply)
     {
         lock (gate)
         {
-            if (!claimed || job?.Id != id || result is null || result.Task.IsCompleted)
-                throw PlannerException.Missing("Active generation");
-            if (reply is null || (job.JsonResult ? reply.Json?.ValueKind != JsonValueKind.Object : reply.Menu?.Recipes.Length != job.Days))
-                result.SetException(new PlannerException(502, "Agenten kunne ikke levere det ønskede resultat."));
-            else result.SetResult(reply);
+            var p = Claimed(id);
+            if (p.Job.JsonResult ? reply.Json?.ValueKind != JsonValueKind.Object : reply.Menu?.Recipes.Length != p.Job.Days)
+                p.Result.SetException(new PlannerException(502, "Agenten kunne ikke levere det ønskede resultat.", "local_agent"));
+            else p.Result.SetResult(reply);
         }
     }
 }
 
-public sealed record AgentJob(Guid Id, string Prompt, int Days, bool JsonResult = false);
+public sealed record AgentJob(Guid Id, string Prompt, int Days, bool JsonResult = false, bool Heartbeat = true);

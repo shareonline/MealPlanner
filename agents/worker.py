@@ -1,5 +1,6 @@
 """Service weekly generation requests with a locally signed-in Codex or Claude CLI."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor, wait
 import json
 import os
 from pathlib import Path
@@ -25,7 +26,7 @@ def generate(executable, agent, prompt, days=7):
                     "--no-session-persistence", "--output-format", "text"]
         env = {k: v for k, v in os.environ.items() if not k.startswith("MEALPLANNER_")}
         result = subprocess.run([executable, *args], input=prompt, text=True, encoding="utf-8",
-                                cwd=directory, env=env, capture_output=True, timeout=155, check=True)
+                                cwd=directory, env=env, capture_output=True, timeout=300 if days and days > 1 else 155, check=True)
         text = output.read_text(encoding="utf-8") if agent == "codex" else result.stdout
         text = text.strip().removeprefix("```json").removesuffix("```").strip()
         menu = json.loads(text)
@@ -61,10 +62,22 @@ def main():
                 path = "local-agent/" + str(UUID(job["id"]))
                 try:
                     json_result = job.get("jsonResult") is True
-                    result = generate(executable, args.agent, job["prompt"], None if json_result else job.get("days", 7))
+                    days = None if json_result else job.get("days", 7)
+                    with ThreadPoolExecutor(max_workers=1) as pool:
+                        task = pool.submit(generate, executable, args.agent, job["prompt"], days)
+                        if job.get("heartbeat"):
+                            while not wait([task], timeout=6).done:
+                                try:
+                                    api.call("POST", path + "/heartbeat", timeout=4)
+                                except (OSError, RuntimeError) as err:
+                                    print(f"Heartbeat failed ({type(err).__name__}).", file=sys.stderr, flush=True)
+                        result = task.result()
                     api.call("POST", path + ("/json" if json_result else "/complete"), result)
+                except subprocess.TimeoutExpired:
+                    print("Generation exceeded the CLI time limit.", file=sys.stderr, flush=True)
+                    api.call("POST", path + "/fail?timedOut=true")
                 except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as err:
-                    print(f"Week generation failed ({type(err).__name__}).", file=sys.stderr)
+                    print(f"Generation failed ({type(err).__name__}).", file=sys.stderr, flush=True)
                     api.call("POST", path + "/fail")
         except (OSError, RuntimeError) as err:
             print(str(err), file=sys.stderr)

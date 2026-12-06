@@ -52,6 +52,8 @@ class MealPlannerWorkspace extends LitElement {
   private copyChoice?:{meal:Meal;weeks:Week[]};
   private copyDate="";
   private connection?:Connection;
+  private statusTimer?: number;
+  private refreshingStatus = false;
   private connectionDirty = false;
   private testing?: "saved"|"container";
   private savedTestPassed = false;
@@ -125,6 +127,31 @@ class MealPlannerWorkspace extends LitElement {
   private get week() { return this.hass?.states[this.entity]?.attributes as Week | undefined; }
   private get start() { return this.selectedStart ?? this.week?.start_date ?? ""; }
   private get t() { return words(this.hass.language); }
+
+  connectedCallback() {
+    super.connectedCallback();
+    this.statusTimer = window.setInterval(() => void this.refreshAgentStatus(), 10000);
+  }
+
+  disconnectedCallback() {
+    window.clearInterval(this.statusTimer);
+    super.disconnectedCallback();
+  }
+
+  private async refreshAgentStatus() {
+    const current = this.connection;
+    if (this.refreshingStatus || document.hidden || !this.hass?.user?.is_admin || this.section !== "connection" || !current) return;
+    this.refreshingStatus = true;
+    try {
+      const status = await this.api<Connection>("connection");
+      if (this.connection === current && this.section === "connection" && this.isConnected) {
+        this.connection = {...current, containerOnline:status.containerOnline, containerBusy:status.containerBusy,
+          workerOnline:status.workerOnline, serverTarget:status.serverTarget};
+        this.requestUpdate();
+      }
+    } catch { /* The next status poll retries independently of any open form. */ }
+    finally { this.refreshingStatus = false; }
+  }
 
   protected willUpdate(changed: PropertyValues) {
     this.toggleAttribute("dark", !!this.hass?.themes?.darkMode);
@@ -404,7 +431,7 @@ class MealPlannerWorkspace extends LitElement {
         const recipe = result.recipe;
         if (result.ok!==true || (result.target==="codex" && (!recipe?.name || !recipe.ingredients?.length || !recipe.steps?.length)))
           throw new Error(this.tr("Forbindelsen returnerede et ufuldstændigt testsvar.","The connection returned an incomplete test response."));
-        if (recipe && this.connection) this.connection = {...this.connection,containerOnline:true};
+        if (recipe && this.connection) this.connection = {...this.connection,containerOnline:true,containerBusy:false};
         this.testRecipe = recipe;
         this.savedTestPassed = !containerOnly;
         this.message = recipe ? this.tr("Containerens Codex-agent genererede en opskrift.", "The container’s Codex agent generated a recipe.") :

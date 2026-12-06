@@ -22,12 +22,12 @@ class MealPlanner:
         self.token = Path(path).read_text().strip() if path else os.environ["MEALPLANNER_TOKEN"]
         self.http = build_opener(NoRedirect)
 
-    def call(self, method, path, body=None):
+    def call(self, method, path, body=None, *, timeout=220):
         data = json.dumps(body).encode() if body is not None else None
         req = Request(self.base + "/api/" + path, data=data, method=method,
                       headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
         try:
-            with self.http.open(req, timeout=220) as response:
+            with self.http.open(req, timeout=timeout) as response:
                 return None if response.status == 204 else json.load(response)
         except HTTPError as err:
             try:

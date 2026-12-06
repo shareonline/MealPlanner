@@ -19,6 +19,13 @@ public sealed class LocalAgentController(LocalKitchenAgent agent) : ControllerBa
         return agent.Claim(inContainer, jsonResults) is { } job ? Ok(job) : NoContent();
     }
 
+    [HttpPost("{id:guid}/heartbeat")]
+    public IActionResult Heartbeat(Guid id)
+    {
+        agent.Heartbeat(id);
+        return NoContent();
+    }
+
     [HttpPost("{id:guid}/json")]
     public IActionResult CompleteJson(Guid id, [FromBody] System.Text.Json.JsonElement result)
     {
@@ -34,9 +41,9 @@ public sealed class LocalAgentController(LocalKitchenAgent agent) : ControllerBa
     }
 
     [HttpPost("{id:guid}/fail")]
-    public IActionResult Fail(Guid id)
+    public IActionResult Fail(Guid id, [FromQuery] bool timedOut = false)
     {
-        agent.Complete(id, null);
+        agent.Fail(id, timedOut);
         return NoContent();
     }
 }
