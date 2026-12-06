@@ -5,6 +5,7 @@ import type {CardConfig, Hass, Meal, RecipeDetail, Week} from "./model";
 import {styles} from "./styles";
 import {calendarName, panelName} from "./elements";
 import {photoCredit} from "./photo";
+import {scheduledEditor} from "./management";
 import "./editor";
 import "./panel";
 
@@ -15,6 +16,10 @@ export class MealPlannerCard extends LitElement {
   private selected?: Meal;
   private detail?: RecipeDetail;
   private failed = false;
+  private editing = false;
+  private removing = false;
+  private actionError = "";
+  private rights = {plan:false,edit:false};
   private request?: AbortController;
 
   static getConfigElement() { return document.createElement("mealplanner-week-editor"); }
@@ -120,6 +125,14 @@ export class MealPlannerCard extends LitElement {
     this.request?.abort();
     const controller = this.request = new AbortController();
     this.selected = meal; this.detail = undefined; this.failed = false; this.requestUpdate();
+    this.editing=false; this.removing=false; this.actionError="";
+    const admin=!!this.home?.user?.is_admin;
+    this.rights={plan:admin || !!this.config?.edit_days,edit:admin || !!this.config?.edit_recipes};
+    if(!this.config?.calendar && !admin && this.home?.user){
+      void this.weekAction<typeof this.rights>(meal,"permissions").then(rights=>{
+        if(!controller.signal.aborted){this.rights=rights;this.requestUpdate();}
+      }).catch(()=>{});
+    }
     await this.updateComplete;
     if (controller.signal.aborted || !this.isConnected) return;
     if (this.dialog && !this.dialog.open) this.dialog.showModal();
@@ -135,6 +148,27 @@ export class MealPlannerCard extends LitElement {
     this.request?.abort();
     this.dialog?.close();
     if (this.selected) { this.selected = undefined; this.detail = undefined; this.requestUpdate(); }
+  }
+  private async weekAction<T>(m:Meal,action:string,body?:unknown):Promise<T>{
+    const start=m.week_start||this.home!.states[this.config!.entity].attributes.start_date!;
+    const url="/api/mealplanner/"+encodeURIComponent(this.config!.entity)+"/week/"+action+"?start="+encodeURIComponent(start);
+    const response=await this.home!.fetchWithAuth(url,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const value=await response.json().catch(()=>({}));
+    if(!response.ok)throw Error(value.message || (value.code && label(this.t,value.code)) || this.t.unreachable);
+    return value;
+  }
+  private changedMeal(m:Meal){
+    if(this.selected===m)this.closeDialog();
+    this.dispatchEvent(new CustomEvent("meal-changed",{bubbles:true,composed:true,detail:m}));
+  }
+  private mealSlot(m:Meal){return {date:m.date,type:m.type,id:m.id,revision:m.revision,servings:m.servings,leftoverFrom:m.leftover_from};}
+  private async removeMeal(m:Meal){
+    const day=prettyDate(m.date,this.locale,{weekday:"long",day:"numeric",month:"long"});
+    if(this.removing || !confirm(this.locale==="en" ? `Remove ${m.name} from ${day}?` : `Fjern ${m.name} fra ${day}?`))return;
+    this.removing=true;this.actionError="";this.requestUpdate();
+    try {await this.weekAction(m,"meal-remove",this.mealSlot(m));this.changedMeal(m);}
+    catch(e){if(this.selected===m)this.actionError=e instanceof Error?e.message:this.t.unreachable;}
+    finally{this.removing=false;this.requestUpdate();}
   }
   private introduction(m: Meal, d: RecipeDetail) {
     const t = this.t, r = d.recipe;
@@ -165,12 +199,23 @@ export class MealPlannerCard extends LitElement {
       <div class="modal-head"><button class="close" autofocus aria-label=${t.close} @click=${this.closeDialog}>×</button></div>
       <div class="recipe-intro">${m.image ? this.photo(m,true) : nothing}<div class="dialog-copy"><div class="eyebrow">${prettyDate(m.date,this.locale,{weekday:"long",month:"short",day:"numeric"})}</div>
       <h2 id="recipe-title">${m.name}</h2>
+      ${!this.editing && (this.rights.edit || this.rights.plan)?html`<div class="recipe-actions">
+        ${this.rights.edit?html`<button ?disabled=${this.removing} @click=${async()=>{
+          this.editing=true;this.requestUpdate();await this.updateComplete;
+          this.dialog?.querySelector<HTMLButtonElement>(".back")?.focus();
+        }}>${this.locale==="en"?"Edit or update recipe":"Redigér eller opdatér opskrift"}</button>`:nothing}
+        ${this.rights.plan?html`<button ?disabled=${this.removing} @click=${()=>void this.removeMeal(m)}>${this.locale==="en"?"Remove from this day":"Fjern fra denne dag"}</button>`:nothing}
+      </div>`:nothing}${this.actionError?html`<p role="alert">${this.actionError}</p>`:nothing}
       ${this.config?.copy_meals ? html`<button class="action" @click=${()=>{
         this.closeDialog();
         this.dispatchEvent(new CustomEvent("copy-meal",{detail:m,bubbles:true,composed:true}));
       }}>${this.locale==="en"?"Add to meal plan":"Sæt på madplanen"}</button>` : nothing}
       ${this.detail ? this.introduction(m,this.detail) : nothing}</div></div>
-      <div class="recipe-body">${this.detail ? this.details(m,this.detail) : this.failed ? html`<p role="alert">${t.failed}</p><button class="action" @click=${() => this.openMeal(m)}>${t.retry}</button>`
+      <div class="recipe-body">${this.editing ? html`<button class="back" @click=${()=>{this.editing=false;this.requestUpdate();}}>${this.locale==="en"?"Back to recipe":"Tilbage til opskriften"}</button>
+        ${scheduledEditor(this.locale,b=>this.weekAction(m,"manage",b),{id:m.id,revision:m.revision,save:async(version,recipe)=>{
+          await this.weekAction(m,"meal-update",{slot:this.mealSlot(m),version,recipe});
+          this.changedMeal(m);
+        }})}` : this.detail ? this.details(m,this.detail) : this.failed ? html`<p role="alert">${t.failed}</p><button class="action" @click=${() => this.openMeal(m)}>${t.retry}</button>`
         : html`<p role="status">${t.loading}</p>`}</div></dialog>`;
   }
   protected render() {

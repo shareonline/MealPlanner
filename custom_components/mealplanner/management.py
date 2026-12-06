@@ -9,6 +9,7 @@ COLLECTIONS = {
     "recipes/{id}": {"GET", "PUT", "DELETE"}, "recipes/{id}/feedback": {"PUT"},
     "recipes/{id}/image": {"GET", "PUT", "DELETE"}, "recipes/{id}/image/generate": {"POST"},
     "recipes/{id}/image/from-source": {"POST"},
+    "recipes/{id}/suggest-update": {"POST"}, "recipes/{id}/reference": {"POST"},
     "mealplans": {"GET", "POST"}, "mealplans/generate": {"POST"},
     "mealplans/{id}": {"GET", "PUT", "DELETE"}, "mealplans/{id}/publish": {"POST"},
     "mealplans/{id}/shopping-list": {"GET", "PUT"}, "mealplans/statistics": {"GET"},

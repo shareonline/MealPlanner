@@ -48,7 +48,7 @@ internal sealed record PhotoSource(string Host, string Index)
         var image = ImageTag.Match(html);
         var photos = new[] { image.Groups["full"].Value, image.Groups["display"].Value }
             .Where(s => s.Length > 0).Select(s => WebUtility.HtmlDecode(s)).ToArray();
-        return name.Length > 0 && ingredients.Length > 0 && method.Length > 0 && photos.Length > 0
+        return name.Length > 0 && ingredients.Length > 0 && method.Length > 0
             ? new(name, ingredients, method, photos) : null;
     }
 }

@@ -91,7 +91,7 @@ class WeekView(HomeAssistantView):
         return await self._handle(request, entity_id, action, True)
 
     async def _handle(self, request, entity_id, action, write):
-        if action not in (("job-start", "diagnostic-week", "generate", "edit", "weights", "household", "connection", "connection-test", "codex-test", "members", "member-token", "worker", "manage")
+        if action not in (("job-start", "diagnostic-week", "generate", "edit", "meal-update", "meal-remove", "weights", "household", "connection", "connection-test", "codex-test", "members", "member-token", "worker", "manage")
                           if write else ("job-status", "diagnostics", "calendar", "ingredients", "weights", "search", "recipe", "permissions", "household", "connection", "members")):
             raise web.HTTPNotFound
         user = request[KEY_HASS_USER]
@@ -105,7 +105,7 @@ class WeekView(HomeAssistantView):
                 client = client.for_user(user.id)
                 if write or action in ("job-status", "search", "recipe", "household"):
                     permissions = await client.request("GET", "kitchen/permissions")
-                    right = "edit" if action in ("weights", "household") else "plan"
+                    right = "edit" if action in ("weights", "household", "meal-update") else "plan"
                     if permissions.get(right) is not True:
                         raise web.HTTPForbidden
             start = planning_start(request.query.get("start", ""), schedule)
@@ -159,10 +159,13 @@ class WeekView(HomeAssistantView):
             elif action == "edit":
                 result = await client.request("POST", f"weeks/{start}/edit", body=body, timeout=840)
                 await coordinator.async_refresh()
+            elif action in ("meal-update", "meal-remove"):
+                result = await client.request("POST", f"weeks/{start}/meal/{action[5:]}", body=body)
+                await coordinator.async_refresh()
             elif action == "manage":
                 from .management import manage
                 result = await manage(client, body)
-                if body.get("method") != "GET":
+                if body.get("method") != "GET" and body.get("resource") not in ("recipes/{id}/reference", "recipes/{id}/suggest-update"):
                     await coordinator.async_refresh()
             elif action == "calendar":
                 meals = await client.meals(start, 7)
@@ -233,7 +236,7 @@ class WeekView(HomeAssistantView):
                 code = {409: "codex_busy", 502: "codex_failed", 503: "codex_offline", 504: "codex_timeout"}.get(err.status)
                 if code:
                     return web.json_response({"code": code}, status=err.status)
-            if action == "edit" and err.status == 409:
+            if action in ("edit", "meal-update", "meal-remove") and err.status == 409:
                 await coordinator.async_request_refresh()
             return web.json_response({"message": str(err)}, status=err.status)
         except (ApiError, HomeAssistantError, TimeoutError):

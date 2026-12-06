@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 namespace MealPlanner.Infrastructure.Recipes;
 
 public sealed record PhotoRecipe(string Slug, string Name, string[] Ingredients, string Method, byte[] Full, byte[] Thumbnail, string? ImageSourceSlug = null);
+public sealed record RecipeReference(string Url, string Name, string[] Ingredients, string Method);
 
 public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, RecipeService recipes, PhotoRecipeCache shelf, ILogger<PhotoRecipeCatalog> log)
 {
@@ -160,6 +161,29 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
         catch (OperationCanceledException) when (!caller.IsCancellationRequested) { return null; }
     }
 
+    public async Task<RecipeReference> ReadReferenceAsync(string url, CancellationToken ct)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) throw PlannerException.Invalid("Ugyldigt opskriftslink.");
+        var source = PhotoSource.All.FirstOrDefault(s => s.Trusted(uri));
+        var parts = uri.AbsolutePath.Trim('/').Split('/');
+        if (source is null || parts.Length != 2 || parts[0] != "recipes" || parts[1].Contains('_'))
+            throw PlannerException.Invalid("Brug et opskriftslink fra Food Hero eller Make Better Food.");
+        var key = source == PhotoSource.FoodHero ? parts[1] : RecipeCredit.MakeBetterFoodPrefix + parts[1];
+        var credit = RecipeCredit.FromSlug(key) ?? throw PlannerException.Invalid("Ugyldigt opskriftslink.");
+        var content = await ReadPageAsync(new Uri(credit.Url), source, ct)
+            ?? throw new PlannerException(422, "Kilden kunne ikke levere ingredienser og fremgangsmåde.");
+        return new(credit.Url, content.Name, content.Ingredients, content.Method);
+    }
+
+    private async Task<RecipePage?> ReadPageAsync(Uri uri, PhotoSource source, CancellationToken ct)
+    {
+        using var page = await FetchAsync(uri, uri.AbsolutePath, source, ct);
+        if (page is null) return null;
+        var html = await page.Content.ReadAsStringAsync(ct);
+        try { return source == PhotoSource.FoodHero ? ParseFoodHero(html) : PhotoSource.ParseMakeBetterFood(html); }
+        catch (RegexMatchTimeoutException) { return null; }
+    }
+
     public async Task<PhotoRecipe?> ReadAsync(string slug, CancellationToken ct)
     {
         var credit = RecipeCredit.FromSlug(slug);
@@ -168,40 +192,33 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
         if (cache.TryGetValue("photo:bad:" + slug, out _)) return null;
         var source = PhotoSource.ForKey(slug);
         var uri = new Uri(credit.Url);
-        using var page = await FetchAsync(uri, uri.AbsolutePath, source, ct);
-        if (page != null)
+        var content = await ReadPageAsync(uri, source, ct);
+        if (content is not null)
         {
-            var html = await page.Content.ReadAsStringAsync(ct);
-            RecipePage? content;
-            try { content = source == PhotoSource.FoodHero ? ParseFoodHero(html) : PhotoSource.ParseMakeBetterFood(html); }
-            catch (RegexMatchTimeoutException) { content = null; }
-            if (content is not null)
+            var directory = source == PhotoSource.FoodHero ? "/sites/foodhero-prod/files/" : uri.AbsolutePath;
+            PhotoRecipe? best = null;
+            long bestPixels = 0;
+            foreach (var url in content.Images.Distinct().Take(5))
             {
-                var directory = source == PhotoSource.FoodHero ? "/sites/foodhero-prod/files/" : uri.AbsolutePath;
-                PhotoRecipe? best = null;
-                long bestPixels = 0;
-                foreach (var url in content.Images.Distinct().Take(5))
+                if (!Uri.TryCreate(uri, url, out var image) || !source.Trusted(image) ||
+                    !image.AbsolutePath.StartsWith(directory, StringComparison.Ordinal) || image.AbsolutePath == uri.AbsolutePath) continue;
+                try
                 {
-                    if (!Uri.TryCreate(uri, url, out var image) || !source.Trusted(image) ||
-                        !image.AbsolutePath.StartsWith(directory, StringComparison.Ordinal) || image.AbsolutePath == uri.AbsolutePath) continue;
-                    try
-                    {
-                        using var response = await FetchAsync(image, image.AbsolutePath, source, ct, imageDirectory: directory);
-                        if (response is null) continue;
-                        using var stream = await response.Content.ReadAsStreamAsync(ct);
-                        var prepared = await RecipeImageService.PrepareAsync(stream, 160, ct);
-                        var pixels = Resolution(prepared.Full);
-                        if (pixels <= bestPixels) continue;
-                        bestPixels = pixels;
-                        best = new(slug, content.Name, content.Ingredients, content.Method, prepared.Full, prepared.Thumbnail);
-                    }
-                    catch (PlannerException ex) when (ex.Status is 400 or 413 or 415 or 422 || ex.Target == "photo_source") { }
+                    using var response = await FetchAsync(image, image.AbsolutePath, source, ct, imageDirectory: directory);
+                    if (response is null) continue;
+                    using var stream = await response.Content.ReadAsStreamAsync(ct);
+                    var prepared = await RecipeImageService.PrepareAsync(stream, 160, ct);
+                    var pixels = Resolution(prepared.Full);
+                    if (pixels <= bestPixels) continue;
+                    bestPixels = pixels;
+                    best = new(slug, content.Name, content.Ingredients, content.Method, prepared.Full, prepared.Thumbnail);
                 }
-                if (best != null)
-                {
-                    shelf.Put(best);
-                    return best;
-                }
+                catch (PlannerException ex) when (ex.Status is 400 or 413 or 415 or 422 || ex.Target == "photo_source") { }
+            }
+            if (best != null)
+            {
+                shelf.Put(best);
+                return best;
             }
         }
         cache.Set("photo:bad:" + slug, true, TimeSpan.FromMinutes(10));
@@ -219,13 +236,14 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
             foreach (var node in Nodes(doc.RootElement))
             {
                 if (!node.TryGetProperty("@type", out var type) || type.ToString() != "Recipe" ||
-                    !node.TryGetProperty("image", out var photo) || !node.TryGetProperty("name", out var name) ||
+                    !node.TryGetProperty("name", out var name) ||
                     !node.TryGetProperty("recipeIngredient", out var ingredients) || ingredients.ValueKind != JsonValueKind.Array ||
                     !node.TryGetProperty("recipeInstructions", out var method)) continue;
                 var lines = ingredients.EnumerateArray().Select(i => i.ToString()).Where(i => !string.IsNullOrWhiteSpace(i)).ToArray();
-                var images = PhotoUrls(photo).ToArray();
-                if (lines.Length > 0 && images.Length > 0 && !string.IsNullOrWhiteSpace(name.ToString()) && !string.IsNullOrWhiteSpace(method.ToString()))
-                    return new(name.ToString(), lines, method.ToString(), images);
+                var images = node.TryGetProperty("image", out var photo) ? PhotoUrls(photo).ToArray() : [];
+                var steps = string.Join("\n", InstructionText(method));
+                if (lines.Length > 0 && !string.IsNullOrWhiteSpace(name.ToString()) && !string.IsNullOrWhiteSpace(steps))
+                    return new(name.ToString(), lines, steps, images);
             }
         }
         return null;
@@ -242,6 +260,19 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
         if (root.ValueKind == JsonValueKind.Array)
             foreach (var item in root.EnumerateArray())
                 foreach (var node in Nodes(item)) yield return node;
+    }
+
+    private static IEnumerable<string> InstructionText(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.String) yield return System.Net.WebUtility.HtmlDecode(value.GetString()!);
+        else if (value.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in value.EnumerateArray())
+                foreach (var step in InstructionText(item)) yield return step;
+        }
+        else if (value.ValueKind == JsonValueKind.Object &&
+            (value.TryGetProperty("text", out var child) || value.TryGetProperty("itemListElement", out child)))
+            foreach (var step in InstructionText(child)) yield return step;
     }
 
     private static IEnumerable<string> PhotoUrls(JsonElement photo)

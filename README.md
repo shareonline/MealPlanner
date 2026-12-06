@@ -35,6 +35,10 @@ For an existing installation, run `mealplanner update` in the API container, upd
 
 For new AI recipes choose a locally signed-in Codex or Claude worker, a server-side provider key, or local generation with a provider fallback. A local MCP connection also lets an agent search recipes and publish a week from your chat. [Connect your agent](agents/README.md)
 
+### Redigér dagens ret
+
+Åbn måltidet og vælg **Redigér eller opdatér opskrift**. Du redigerer den nyeste biblioteksversion og kan gemme den på den valgte dag. Under **Opdatér fra nettet eller AI** kan du se kildens ingredienser, bruge kildens fremgangsmåde eller få et redigerbart forslag fra husstandens AI. For retter uden en registreret kilde kan du indsætte et opskriftslink fra Food Hero eller Make Better Food. **Fjern fra denne dag** frigør pladsen i kalenderen. En opskrift kan slettes fra biblioteket, når den ikke længere bruges i en plan.
+
 ### Fravalg i madforslag
 
 Under **Husstand → Fravalg** kan du skrive ét navn pr. linje og vælge **Gem husstand**. **Undgå ingredienser** og **Undgå opskrifter** filtrerer fremtidige forslag fra biblioteket og AI. Under **Brug ingredienser sjældnere** kan du angive ingredienser, som stadig gerne må indgå, når udvalget er lille. I biblioteket kan du åbne en opskrift og vælge **Fravælg denne ret i forslag**. Fjern navnet fra listen og gem for at tillade retten igen.

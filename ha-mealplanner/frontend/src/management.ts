@@ -4,10 +4,12 @@ import {keyed} from "lit/directives/keyed.js";
 import {addDays, label, words, type RecipeSource} from "./model";
 
 type Api = (request:unknown)=>Promise<unknown>;
+interface Reference {name:string;url:string;ingredients:string[];method:string}
+interface ScheduledEditor {id:string;revision:number;save:(version:string,body:unknown)=>Promise<void>}
 interface Item {id:string; name?:string; startDate?:string; endDate?:string; status?:string; version:string; favorite?:boolean; isStandard?:boolean}
 interface Page {items:Item[]; totalCount:number}
 interface Ingredient {name:string; quantity:number|null; unit:string; note?:string}
-interface Recipe extends Item, RecipeSource {description:string; baseServings:number; preparationMinutes:number; cookingMinutes:number;
+interface Recipe extends Item, RecipeSource {revision?:number;description:string; baseServings:number; preparationMinutes:number; cookingMinutes:number;
   difficulty:string; nutritionPerServing:Record<string,number>; estimatedCostDkkPerServing?:number|null; seasonMonths:number[];tags:string[];favorite:boolean;rating?:number;imageUrl?:string}
 interface Detail {recipe:Recipe; ingredients:Ingredient[]; steps:string[]}
 interface Slot {date:string; mealType:string; recipeId:string; revision?:number; servings:number; leftoverFrom?:string|null}
@@ -23,6 +25,9 @@ class Management extends LitElement {
   static properties = {language:{attribute:false}, edit:{type:Boolean}, call:{attribute:false}, group:{state:true},
     page:{state:true}, list:{state:true}, detail:{state:true}, menu:{state:true}, busy:{state:true}, message:{state:true}, checks:{state:true},stats:{state:true}};
   language="da"; edit=false; call!:Api;
+  scheduled?:ScheduledEditor;
+  private reference?:Reference;
+  private beforeProposal?:Detail;
   avoidRecipe!:(name:string)=>Promise<void>;
   private group:"recipes"|"mealplans"="recipes"; private page=1; private term="";
   private filter=""; private thumbnail="";
@@ -35,6 +40,8 @@ class Management extends LitElement {
     .wide,.line{flex-basis:100%}.line{display:flex;gap:.4rem;flex-wrap:wrap;align-items:end;margin:.45rem 0}.line input{min-width:3rem}
     .results{display:grid;gap:.3rem;margin:.75rem 0}.results button{text-align:start}.primary{background:var(--accent);color:var(--on-accent)}
     .photo{max-height:210px;max-width:100%;border-radius:8px}.flags label{display:flex;align-items:center;gap:.45rem}.flags input[type=checkbox]{width:18px;min-height:18px}.results small{color:var(--secondary-text-color);display:block}
+    .result{display:flex;flex-wrap:wrap;gap:6px}.result button:first-child{flex:1;min-width:8rem}
+    .update-tools{margin:1rem 0}.update-tools summary{cursor:pointer;font-weight:600;padding:8px 0}
     [role=alert]{color:var(--error-color)}h3{margin-block:1rem .5rem}`;
   private tr(da:string,en:string){return this.language==="en"?en:da;}
   private async run(task:()=>Promise<void>){
@@ -44,15 +51,16 @@ class Management extends LitElement {
   private api<T>(method:string,resource:string,extra:Record<string,unknown>={}){
     return this.call({method,resource,...extra}) as Promise<T>;
   }
-  protected firstUpdated(){void this.run(()=>this.load());}
+  protected firstUpdated(){void this.run(()=>this.scheduled ? this.openRecipe(this.scheduled.id) : this.load());}
   private async load(){
     this.list=await this.api<Page>("GET",this.group,{params:{page:this.page,pageSize:15,...(this.group==="recipes" && this.term?{search:this.term}:{}),
       ...(this.group==="recipes" && this.filter?{[this.filter]:"true"}:{})}});
   }
-  private reset(){this.detail=undefined;this.thumbnail="";this.menu=undefined;this.checks=undefined;this.stats=undefined;}
+  private reset(){this.detail=undefined;this.thumbnail="";this.menu=undefined;this.checks=undefined;this.stats=undefined;this.reference=undefined;this.beforeProposal=undefined;}
+  private async openRecipe(id:string){await this.showRecipe(await this.api<Detail>("GET","recipes/{id}",{id}));}
   private async showRecipe(detail:Detail){
     this.detail=detail;this.thumbnail="";
-    if(detail.recipe.imageUrl) this.thumbnail=(await this.api<{thumbnail:string}>("GET","recipes/{id}/image",{id:detail.recipe.id})).thumbnail;
+    if(!this.scheduled && detail.recipe.imageUrl) this.thumbnail=(await this.api<{thumbnail:string}>("GET","recipes/{id}/image",{id:detail.recipe.id})).thumbnail;
   }
   private async recipeChoices(){
     this.choices=[];
@@ -62,13 +70,13 @@ class Management extends LitElement {
   }
   private async open(item:Item){
     this.reset();
-    if(this.group==="recipes"){await this.showRecipe(await this.api<Detail>("GET","recipes/{id}",{id:item.id}));return;}
+    if(this.group==="recipes"){await this.openRecipe(item.id);return;}
     const p=await this.api<Omit<Menu,"meals"> & {meals:(Slot & {recipe:{id:string;revision:number}})[]}>("GET","mealplans/{id}",{id:item.id});
     this.menu={...p,meals:p.meals.map(m=>({...m,recipeId:m.recipe.id,revision:m.recipe.revision}))};
     await this.recipeChoices();
   }
   private async removeRecord(item:Item){
-    if(!window.confirm(this.tr("Slet permanent?","Delete permanently?")))return;
+    if(!window.confirm(this.tr("Slet permanent","Delete permanently")+" · "+(item.name || item.startDate)+"?"))return;
     await this.api("DELETE",this.group+"/{id}",{id:item.id,params:{version:item.version}});this.reset();await this.load();
   }
   private field(title:string,value:string|number,onInput:(v:string)=>void,type="text",required=false,min?:number){
@@ -79,16 +87,59 @@ class Management extends LitElement {
     return html`<label>${title}<select aria-label=${title} @change=${(e:Event)=>onInput((e.target as HTMLSelectElement).value)}>
       ${values.map((v,i)=>html`<option value=${v} ?selected=${v===value}>${names?.[i]??label(words(this.language),v)}</option>`)}</select></label>`;
   }
+  private updateTools(d:Detail){
+    const tr=this.tr.bind(this), r=d.recipe;
+    return html`<details class="update-tools"><summary>${tr("Opdatér fra nettet eller AI","Update from the web or AI")}</summary>
+      <form @submit=${(e:SubmitEvent)=>{e.preventDefault();const form=new FormData(e.target as HTMLFormElement);
+        const url=String(form.get("url")||"").trim()||null, action=(e.submitter as HTMLButtonElement)?.value;
+        void this.run(async()=>{
+          if(action==="source"){
+            this.reference=await this.api<Reference>("POST","recipes/{id}/reference",{id:r.id,body:{url}});
+            return;
+          }
+          const draft={...r,ingredients:d.ingredients,steps:d.steps};
+          const suggested=await this.api<Recipe & Pick<Detail,"ingredients"|"steps">>("POST","recipes/{id}/suggest-update",{
+            id:r.id,body:{draft,version:r.version,description:form.get("wish"),url,language:this.language}});
+          this.beforeProposal=structuredClone(d);
+          const notes=suggested.adaptationNotes??r.adaptationNotes??"";
+          const sourceNote=url?tr("Kilde til AI-opdatering","Source for AI update")+" · "+url:"";
+          this.detail={recipe:{...r,name:suggested.name,description:suggested.description,baseServings:suggested.baseServings,
+            preparationMinutes:suggested.preparationMinutes,cookingMinutes:suggested.cookingMinutes,difficulty:suggested.difficulty,
+            nutritionPerServing:suggested.nutritionPerServing,tags:suggested.tags,
+            adaptationNotes:url && !notes.includes(url)?[notes,sourceNote].filter(Boolean).join("\n"):notes},
+            ingredients:suggested.ingredients,steps:suggested.steps};
+          this.message=tr("AI-forslaget er klar. Gennemgå felterne og gem dine ændringer.","Review the suggested changes and save when ready.");
+        });}}>
+        <label class="wide">${tr("Opskriftslink fra Food Hero eller Make Better Food","Recipe link from Food Hero or Make Better Food")}
+          <input name="url" type="url" maxlength="1000" .value=${this.reference?.url||r.sourceCredit?.url||""}></label>
+        <button value="source">${tr("Hent oplysninger fra nettet","Fetch recipe information")}</button>
+        <label class="wide">${tr("Hvad skal AI opdatere?","What should AI update?")}<input name="wish" maxlength="2000"></label>
+        <button value="ai">${tr("Lav AI-forslag","Suggest changes with AI")}</button>
+      </form>${this.reference?html`<section><h4><a href=${this.reference.url} target="_blank" rel="noopener">${this.reference.name}</a></h4>
+        <ul>${this.reference.ingredients.map(i=>html`<li>${i}</li>`)}</ul><p style="white-space:pre-line">${this.reference.method}</p>
+        <button type="button" @click=${()=>{const source=this.reference!;
+          const note=tr("Fremgangsmåde hentet fra","Instructions from")+" "+source.url;
+          this.beforeProposal=structuredClone(d);
+          const notes=r.adaptationNotes||"";
+          this.detail={...d,recipe:{...r,adaptationNotes:notes.includes(note)?notes:[notes,note].filter(Boolean).join("\n")},steps:source.method.split(/\n+/).filter(Boolean)};
+          this.message=tr("Kildens trin er indsat. Gennemgå opskriften og gem.","Review the steps from the source and save.");}}>${tr("Brug kildens fremgangsmåde","Use the source instructions")}</button></section>`:nothing}</details>
+      ${this.beforeProposal?html`<button @click=${()=>{this.detail=this.beforeProposal;this.beforeProposal=undefined;this.message="";}}>${tr("Fortryd forslag","Undo suggestion")}</button>`:nothing}`;
+  }
   private recipeEditor(d:Detail){
     const r=d.recipe, t=words(this.language), tr=this.tr.bind(this);
     if(!this.edit)return html`<h3>${r.name}</h3><p>${r.description}</p><ul>${d.ingredients.map(i=>html`<li>${i.name} · ${i.quantity} ${label(t,i.unit)}</li>`)}</ul><ol>${d.steps.map(s=>html`<li>${s}</li>`)}</ol>`;
     const save=async()=>{
-      const saved=await this.api<Detail>(r.id?"PUT":"POST",r.id?"recipes/{id}":"recipes",{id:r.id,params:r.id?{version:r.version}:{},
-        body:{...r,ingredients:d.ingredients,steps:d.steps}});
+      const body={...r,ingredients:d.ingredients,steps:d.steps};
+      if(this.scheduled){await this.scheduled.save(r.version,body);return;}
+      const saved=await this.api<Detail>(r.id?"PUT":"POST",r.id?"recipes/{id}":"recipes",{id:r.id,params:r.id?{version:r.version}:{},body});
+      this.beforeProposal=undefined;
       this.detail=saved;await this.load();this.message=tr("Opskriften er gemt.","Recipe saved.");
     };
     return html`<h3>${r.id?tr("Redigér opskrift","Edit recipe"):tr("Ny opskrift","New recipe")}</h3>
-      ${r.id?html`<fieldset><legend>${tr("Brug i biblioteket","Library preferences")}</legend>
+      ${this.scheduled?html`<p>${tr("Gemmer en ny version i biblioteket og bruger den på denne dag.","Saves a new library revision and uses it on this day.")}
+        ${this.scheduled.revision!==r.revision?tr("Du redigerer den nyeste biblioteksversion. Dagen bruger en ældre version.","You are editing the latest library revision. This day uses an older revision."):nothing}</p>`:nothing}
+      ${r.id?this.updateTools(d):nothing}
+      ${r.id&&!this.scheduled?html`<fieldset><legend>${tr("Brug i biblioteket","Library preferences")}</legend>
         <form class="flags" @submit=${(e:SubmitEvent)=>{e.preventDefault();const f=new FormData(e.target as HTMLFormElement);void this.run(async()=>{
           this.detail=await this.api<Detail>("PUT","recipes/{id}/feedback",{id:r.id,params:{version:r.version},body:{favorite:f.has("favorite"),isStandard:f.has("standard"),rating:Number(f.get("rating"))||null}});await this.load();this.message=tr("Dine valg er gemt.","Preferences saved.");});}}>
           <label><input name="favorite" type="checkbox" .checked=${r.favorite}>${tr("Favorit","Favorite")}</label>
@@ -104,7 +155,7 @@ class Management extends LitElement {
       <form @submit=${(e:Event)=>{e.preventDefault();void this.run(save);}}>
       ${this.field(t.recipeName,r.name||"",v=>r.name=v,"text",true)}
       <label class="wide">${tr("Beskrivelse","Description")}<textarea .value=${r.description} @input=${(e:Event)=>r.description=(e.target as HTMLTextAreaElement).value}></textarea></label>
-      ${r.sourceSlug ? html`<label class="wide">${tr("Tilpasninger fra originalopskriften","Changes from the original recipe")}
+      ${r.id || r.sourceSlug ? html`<label class="wide">${tr("Tilpasninger fra originalopskriften","Changes from the original recipe")}
         <textarea maxlength="2000" .value=${r.adaptationNotes ?? ""} @input=${(e:Event)=>r.adaptationNotes=(e.target as HTMLTextAreaElement).value}></textarea></label>` : nothing}
       ${this.field(t.servings,r.baseServings,v=>r.baseServings=Number(v),"number",true,1)}
       ${this.field(t.prep+" (min)",r.preparationMinutes,v=>r.preparationMinutes=Number(v),"number",true,0)}
@@ -124,8 +175,8 @@ class Management extends LitElement {
         <button type="button" @click=${()=>{d.ingredients.push({name:"",unit:"Piece",quantity:1});this.requestUpdate();}}>${tr("Tilføj ingrediens","Add ingredient")}</button></fieldset>
       <label class="wide">${tr("Fremgangsmåde · ét trin pr. linje","Method · one step per line")}<textarea required .value=${d.steps.join("\n")}
         @input=${(e:Event)=>d.steps=(e.target as HTMLTextAreaElement).value.split("\n")}></textarea></label>
-      <button class="primary">${tr("Gem opskrift","Save recipe")}</button></form>
-      ${r.id?html`<fieldset><legend>${tr("Billede","Photo")}</legend>
+      <button class="primary">${this.scheduled?tr("Gem for denne dag og i biblioteket","Save for this day and in the library"):tr("Gem opskrift","Save recipe")}</button></form>
+      ${r.id&&!this.scheduled?html`<fieldset><legend>${tr("Billede","Photo")}</legend>
         <label>${tr("Upload billede","Upload photo")}<input type="file" accept="image/*" @change=${(e:Event)=>{const file=(e.target as HTMLInputElement).files?.[0];if(file)void this.run(async()=>{
           const bitmap=await createImageBitmap(file);const ratio=Math.min(1,1000/Math.max(bitmap.width,bitmap.height));
           const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*ratio));canvas.height=Math.max(1,Math.round(bitmap.height*ratio));
@@ -168,6 +219,8 @@ class Management extends LitElement {
   }
   protected render(){
     const tr=this.tr.bind(this),rec=this.group==="recipes", today=new Date().toLocaleDateString("sv-SE");
+    const feedback=this.message||this.busy?html`<p role=${this.failed?"alert":"status"}>${this.busy?words(this.language).working:this.message}</p>`:nothing;
+    if(this.scheduled)return html`${feedback}<fieldset ?disabled=${this.busy}>${this.detail?keyed(this.detail,this.recipeEditor(this.detail)):nothing}</fieldset>`;
     return html`<fieldset ?disabled=${this.busy}><legend>${tr("Opskrifter og planer","Recipes and plans")}</legend>
       <div class="toolbar">${(["recipes","mealplans"] as const).map(g=>html`<button aria-pressed=${g===this.group} @click=${()=>void this.run(async()=>{
         this.group=g;this.term="";this.page=1;this.reset();await this.load();})}>${g==="recipes"?tr("Bibliotek","Library"):tr("Alle planer","All plans")}</button>`)}
@@ -195,15 +248,20 @@ class Management extends LitElement {
       <label><input name="leftovers" type="checkbox">${tr("Brug rester","Use leftovers")}</label><label><input name="ai" type="checkbox">${tr("Lad AI vælge","Use AI selection")}</label>
       <button value="draft">${tr("Generér udkast","Generate draft")}</button><button value="stats">${tr("Vis statistik","Show statistics")}</button></form>
       ${this.stats?html`<p>${this.stats.meals} ${tr("måltider","meals")} · ${this.stats.servings} ${tr("portioner","servings")} · ${this.stats.averageCaloriesPerServing??"–"} kcal · ${this.stats.estimatedCostDkk??"–"} kr.</p>`:nothing}`}
-      <div class="results">${this.list?.items.map(i=>html`<button @click=${()=>void this.run(()=>this.open(i))}>${i.name||[i.startDate,i.endDate].join(" – ")} ${i.status==="Draft"?tr("· Udkast","· Draft"):""}
-        ${rec?html`<small>${[i.favorite?tr("★ Favorit","★ Favorite"):"",i.isStandard?tr("Standardopskrift","Standard recipe"):""].filter(Boolean).join(" · ")}</small>`:nothing}</button>`)}</div>
+      <div class="results">${this.list?.items.map(i=>html`<div class="result"><button @click=${()=>void this.run(()=>this.open(i))}>${i.name||[i.startDate,i.endDate].join(" – ")} ${i.status==="Draft"?tr("· Udkast","· Draft"):""}
+        ${rec?html`<small>${[i.favorite?tr("★ Favorit","★ Favorite"):"",i.isStandard?tr("Standardopskrift","Standard recipe"):""].filter(Boolean).join(" · ")}</small>`:nothing}</button>
+        ${rec&&this.edit?html`<button aria-label=${tr("Redigér ","Edit ")+i.name} @click=${()=>void this.run(()=>this.open(i))}>${tr("Redigér","Edit")}</button>
+        <button aria-label=${tr("Slet ","Delete ")+i.name} @click=${()=>void this.run(()=>this.removeRecord(i))}>${tr("Slet","Delete")}</button>`:nothing}</div>`)}</div>
       ${this.list && !this.list.items.length?tr("Ingen resultater","No results"):nothing}
       <div class="toolbar">${[-1,1].map(n=>html`<button ?disabled=${n<0?this.page<=1:this.page*15>=(this.list?.totalCount||0)} @click=${()=>void this.run(async()=>{this.page+=n;await this.load();})}>${n<0?tr("Forrige","Previous"):tr("Næste","Next")}</button>`)}</div>`}
-    </fieldset>${this.message||this.busy?html`<p role=${this.failed?"alert":"status"}>${this.busy?words(this.language).working:this.message}</p>`:nothing}`;
+    </fieldset>${feedback}`;
   }
 }
-if(!customElements.get("mealplanner-management-v20"))customElements.define("mealplanner-management-v20",Management);
+if(!customElements.get("mealplanner-management-v21"))customElements.define("mealplanner-management-v21",Management);
 export function managementView(language:string,edit:boolean,call:Api,avoidRecipe:(name:string)=>Promise<void>) {
-  return html`<mealplanner-management-v20 .language=${language} .edit=${edit} .call=${call} .avoidRecipe=${avoidRecipe}></mealplanner-management-v20>`;
+  return html`<mealplanner-management-v21 .language=${language} .edit=${edit} .call=${call} .avoidRecipe=${avoidRecipe}></mealplanner-management-v21>`;
+}
+export function scheduledEditor(language:string,call:Api,scheduled:ScheduledEditor){
+  return html`<mealplanner-management-v21 .language=${language} .edit=${true} .call=${call} .scheduled=${scheduled}></mealplanner-management-v21>`;
 }
 

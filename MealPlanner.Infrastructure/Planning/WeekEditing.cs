@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations;
 using MealPlanner.Application;
 using MealPlanner.Domain;
 using MealPlanner.Infrastructure.Persistence;
+using MealPlanner.Infrastructure.Recipes;
 using Microsoft.EntityFrameworkCore;
 
 namespace MealPlanner.Infrastructure.Planning;
@@ -13,6 +14,28 @@ public sealed record WeekEdit(string Action, [MaxLength(28)] CalendarSlot[] Expe
 
 public sealed class WeekEditing(PlannerDbContext db, PlanService plans)
 {
+    public async Task<RecipeDetail?> ChangeMealAsync(DateOnly start, CalendarSlot slot, RecipeService recipes,
+        RecipeInput? input, Guid version, CancellationToken ct)
+    {
+        if (slot.Date.DayNumber - start.DayNumber is < 0 or > 6) throw PlannerException.Invalid("Vælg en dato i den viste uge.");
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var plan = await db.MealPlans.AsNoTracking().Include(p => p.Meals).SingleOrDefaultAsync(p =>
+            p.Status == PlanStatus.Published && p.StartDate <= slot.Date && p.EndDate >= slot.Date, ct);
+        var meal = plan?.Meals.SingleOrDefault(m => m.Date == slot.Date && m.MealType == slot.Type);
+        if (meal is null || meal.RecipeId != slot.Id || meal.RecipeNumber != slot.Revision ||
+            meal.Servings != slot.Servings || meal.LeftoverFrom != slot.LeftoverFrom)
+            throw PlannerException.Conflict("Måltidet er ændret. Åbn dagen igen.");
+
+        var saved = input is null ? null : await recipes.SaveAsync(slot.Id, version, input, ct);
+        // Other days retain their pinned revision. A former leftover can still be cooked independently.
+        var meals = plan!.Meals.Where(m => m != meal || saved != null).Select(m =>
+            new MealInput(m.Date, m.MealType, m.RecipeId, m.Servings, m == meal ? saved!.Recipe.Revision : m.RecipeNumber,
+                m == meal || (m.LeftoverFrom == slot.Date && m.MealType == slot.Type) ? null : m.LeftoverFrom)).ToArray();
+        await plans.SaveAsync(plan.Id, plan.Version, new() { StartDate=plan.StartDate, EndDate=plan.EndDate, Meals=meals }, ct);
+        await tx.CommitAsync(ct);
+        return saved;
+    }
+
     public async Task EditAsync(DateOnly start, WeekEdit edit,
         Func<DateOnly,int, Dictionary<DateOnly,Guid>, CancellationToken, Task<MealInput[]>> generate, CancellationToken ct)
     {

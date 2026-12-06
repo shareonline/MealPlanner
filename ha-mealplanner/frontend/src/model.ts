@@ -29,7 +29,7 @@ export interface Hass {
 export interface CardConfig {
   type: string; entity: string; title?: string; layout?: "table" | "grid"; columns?: number;
   show_images?: boolean; show_calories?: boolean; show_protein?: boolean; show_cooking_time?: boolean;
-  show_recipe_dialog?: boolean; highlight_today?: boolean; calendar?: boolean; edit_days?: boolean; copy_meals?: boolean;
+  show_recipe_dialog?: boolean; highlight_today?: boolean; calendar?: boolean; edit_days?: boolean; edit_recipes?: boolean; copy_meals?: boolean;
 }
 export function weekEntities(hass: Hass) {
   return Object.keys(hass.states).filter(id => id.startsWith("sensor.") && hass.states[id].attributes.mealplanner_week === true);

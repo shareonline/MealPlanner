@@ -1,5 +1,7 @@
 using MealPlanner.Application;
 using MealPlanner.Infrastructure.Planning;
+using MealPlanner.Infrastructure.Persistence;
+using MealPlanner.Infrastructure.Recipes;
 using MealPlanner.WebApi.Hosting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -35,4 +37,19 @@ public sealed class WeeksController(WeekPlanning planning, WeekJobRunner jobs) :
 
     [HttpGet("jobs/{id:guid}"), Authorize(Policy = "Plan")]
     public WeekReport Job(DateOnly start, Guid id) => jobs.Status(start, id);
+
+    [HttpPost("meal/update"), Authorize(Policy = "Edit")]
+    public async Task<RecipeDetail> UpdateMeal(DateOnly start, ScheduledRecipeUpdate change,
+        [FromServices] PlannerDbContext db, [FromServices] PlanService plans, [FromServices] RecipeService recipes, CancellationToken ct) =>
+        (await new WeekEditing(db, plans).ChangeMealAsync(start, change.Slot, recipes, change.Recipe, change.Version, ct))!;
+
+    [HttpPost("meal/remove"), Authorize(Policy = "Plan")]
+    public async Task<IActionResult> RemoveMeal(DateOnly start, CalendarSlot slot, [FromServices] PlannerDbContext db,
+        [FromServices] PlanService plans, [FromServices] RecipeService recipes, CancellationToken ct)
+    {
+        await new WeekEditing(db, plans).ChangeMealAsync(start, slot, recipes, null, default, ct);
+        return NoContent();
+    }
 }
+
+public sealed record ScheduledRecipeUpdate(CalendarSlot Slot, Guid Version, RecipeInput Recipe);

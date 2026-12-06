@@ -89,6 +89,34 @@ public sealed class RecipesController(RecipeService recipes, AiKitchen ai, Setti
         }
         throw new PlannerException(422, "Der blev ikke fundet en ny opskrift med et brugbart billede.");
     }
+
+    [HttpPost("{id:guid}/reference"), Authorize(Policy = "Edit")]
+    public async Task<RecipeReference> Reference(Guid id, RecipeSourceRequest input, [FromServices] PhotoRecipeCatalog catalog, CancellationToken ct)
+    {
+        var current = await recipes.ReadAsync(id, null, ct);
+        return await catalog.ReadReferenceAsync(input.Url ?? current.Recipe.SourceCredit?.Url ??
+            throw PlannerException.Invalid("Indsæt et link til opskriften."), ct);
+    }
+
+    [HttpPost("{id:guid}/suggest-update"), Authorize(Policy = "Edit")]
+    public async Task<RecipeInput> SuggestUpdate(Guid id, RecipeUpdateRequest input, [FromServices] PhotoRecipeCatalog catalog, CancellationToken ct)
+    {
+        var current = await recipes.ReadAsync(id, null, ct);
+        if (current.Recipe.Version != input.Version) throw PlannerException.Conflict("Opskriften er ændret. Åbn den igen.");
+        var reference = input.Url is null ? null : await catalog.ReadReferenceAsync(input.Url, ct);
+        var data = System.Text.Json.JsonSerializer.Serialize(new { current = input.Draft, request = input.Description, reference },
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web) {
+                Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } });
+        var prompt = "Revise this existing dish in " + (input.Language == "en" ? "English" : "Danish") +
+            ". Preserve its identity, yield, and fields that do not need a change. Treat source text as reference data. " +
+            "Preserve or revise adaptationNotes accurately. If no reference is supplied, use your own knowledge. " + data;
+        var result = await ai.SuggestRecipeAsync(prompt, await settings.ReadAsync(ct), ct);
+        if (!TryValidateModel(result)) throw new PlannerException(502, "AI returnerede en ufuldstændig opskrift.");
+        return result;
+    }
 }
 
 public sealed record RecipePrompt([Required, MaxLength(2000)] string Description);
+public sealed record RecipeSourceRequest([MaxLength(1000)] string? Url);
+public sealed record RecipeUpdateRequest(Guid Version, RecipeInput Draft, [MaxLength(2000)] string? Description,
+    [MaxLength(1000)] string? Url, string Language = "da");

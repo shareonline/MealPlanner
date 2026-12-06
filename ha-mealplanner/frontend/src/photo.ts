@@ -4,14 +4,15 @@ import type {Credit, Hass, RecipeSource} from "./model";
 export function photoCredit(recipe:RecipeSource, english:boolean, showNotes = true) {
   const credit = recipe.sourceCredit ?? (recipe.sourceSlug && /^[a-z0-9-]+$/.test(recipe.sourceSlug)
     ? {name:"Food Hero",url:"https://foodhero.org/recipes/"+recipe.sourceSlug,license:"",licenseUrl:""} : undefined);
-  if (!credit?.url.startsWith("https://")) return nothing;
+  const notes=showNotes && recipe.adaptationNotes?.trim() ? html`<p><strong>${english?"Adaptations":"Tilpasninger"}</strong> · ${recipe.adaptationNotes}</p>` : nothing;
+  if (!credit?.url.startsWith("https://")) return notes;
   const photo = recipe.imageCredit === undefined ? credit : recipe.imageCredit;
   const link = (source:Credit, title:string) => html`<a href=${source.url} target="_blank" rel="noopener">${title} ${source.name}</a>
     ${source.licenseUrl?.startsWith("https://") ? html` · <a href=${source.licenseUrl} target="_blank" rel="noopener license">${source.license}</a>` : nothing}`;
   return html`${photo?.url===credit.url ? link(credit,english?"Original recipe and photo from":"Originalopskrift og foto fra")
     : html`${link(credit,english?"Original recipe from":"Originalopskrift fra")}
       ${photo?.url.startsWith("https://") ? html` · ${link(photo,english?"Photo from":"Foto fra")}` : nothing}`}
-    ${showNotes && recipe.adaptationNotes?.trim() ? html`<p><strong>${english?"Adaptations":"Tilpasninger"}</strong> · ${recipe.adaptationNotes}</p>` : nothing}`;
+    ${notes}`;
 }
 
 export class MealPhoto extends LitElement {

@@ -82,5 +82,39 @@ public sealed class IllustratedLibraryTests(ApiFixture api) : IClassFixture<ApiF
         Assert.Equal(HttpStatusCode.Conflict, (await api.Admin.PostAsync(refresh, null, ct)).StatusCode);
         var first = await api.Reader.GetFromJsonAsync<JsonObject>($"{resource}?revision=1", ct);
         Assert.Equal(draft.adaptationNotes, (string?)first!["recipe"]!["adaptationNotes"]);
+
+        var reference = await api.Admin.PostAsJsonAsync(resource + "/reference", new {}, ct);
+        var source = await reference.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>(ct);
+        Assert.Equal("Boil. Serve.", (string?)source!["method"]);
+        var latest = (await api.Reader.GetFromJsonAsync<JsonObject>(resource, ct))!["recipe"]!;
+        var proposal = api.Admin.PostAsJsonAsync(resource + "/suggest-update", new {
+            version=latest["version"], draft, description="Præcisér kogetiden.", language="da", url=source["url"]
+        }, ct);
+        var job = await Claim();
+        Assert.Contains("Boil. Serve.", job.Prompt);
+        Assert.Contains("Kog retten", job.Prompt);
+        edit["steps"] = new JsonArray("Brun kyllingen.", "Kog retten i 20 minutter.");
+        api.Agent.CompleteJson(job.Id, JsonSerializer.SerializeToElement(edit));
+        var suggestion = await (await proposal).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>(ct);
+        Assert.Equal("Kog retten i 20 minutter.", (string?)suggestion!["steps"]![1]);
+        const string week = "/api/weeks/2038-10-04/meal/";
+        var meal = plan["meals"]![0]!;
+        var slot = new {date=meal["date"], type=meal["mealType"], id=latest["id"], revision=meal["recipe"]!["revision"],
+            servings=meal["servings"], leftoverFrom=meal["leftoverFrom"]};
+        var change = new {slot, version=latest["version"], recipe=suggestion};
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.Reader.PostAsJsonAsync(week+"update", change, ct)).StatusCode);
+        var write = await api.Admin.PostAsJsonAsync(week+"update", change, ct);
+        var revision = (await write.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>(ct))!["recipe"]!["revision"];
+        Assert.Equal(HttpStatusCode.Conflict, (await api.Admin.PostAsJsonAsync(week+"update", change, ct)).StatusCode);
+        const string calendar = "/api/mealplans/upcoming?from=2038-10-04&days=7";
+        var after = (await api.Reader.GetFromJsonAsync<JsonArray>(calendar, ct))!;
+        Assert.True(JsonNode.DeepEquals(revision,after[0]!["recipe"]!["revision"]));
+        Assert.All(after.Skip(1), m=>Assert.Equal(1,(int)m!["recipe"]!["revision"]!));
+        var updatedSlot=JsonSerializer.SerializeToNode(slot)!.AsObject();
+        updatedSlot["revision"]=revision!.DeepClone();
+        (await api.Admin.PostAsJsonAsync(week+"remove",updatedSlot,ct)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict,(await api.Admin.PostAsJsonAsync(week+"remove",updatedSlot,ct)).StatusCode);
+        Assert.Equal(6,(await api.Reader.GetFromJsonAsync<JsonArray>(calendar,ct))!.Count);
+        Assert.Equal(revision.GetValue<int>(),(int)(await api.Reader.GetFromJsonAsync<JsonObject>(resource,ct))!["recipe"]!["revision"]!);
     }
 }

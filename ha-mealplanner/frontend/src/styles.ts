@@ -63,6 +63,8 @@ export const styles = css`
   dialog h3 {font-size:1.15rem;margin:0 0 10px}.recipe-body>h3 {margin-top:24px}
   .dialog-copy {align-self:center;line-height:1.55}.dialog-copy .description {margin-bottom:10px}
   .dialog-copy .meta {font-size:.9rem;margin-top:12px}
+  .recipe-actions {display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+  .recipe-actions button,.back {min-height:44px;background:var(--mp-paper);border:1px solid var(--mp-line);color:var(--mp-ink);padding:6px 12px;border-radius:8px}
   .recipe-columns {display:grid;gap:clamp(20px,3vw,50px)}
   dialog mealplanner-photo {height:clamp(150px,30dvh,310px);--mp-photo-fit:scale-down}
   .recipe-body ol {padding-inline-start:1.6rem}.recipe-body ol li {padding-inline-start:7px;line-height:1.65;margin:0 0 12px}

@@ -644,7 +644,11 @@ class MealPlannerWorkspace extends LitElement {
       ${this.section==="connection" && this.connection ? nothing : this.feedback()}
       ${this.selectedStart && !data && !this.busy ? html`<button @click=${()=>this.selectWeek(this.start)}>${t.retry}</button>`:nothing}</div>` : nothing}
       </div>${!this.selectedStart || data ? staticHtml`<${calendarTag}
-        @edit-day=${this.openDay} @copy-meal=${this.chooseCopyDate} .cardConfig=${guard([this.entity,this.heading,plan,copyMeals], () => ({entity:this.entity,title:this.heading,calendar:true,edit_days:plan,copy_meals:copyMeals}))}
+        @meal-changed=${async(e:CustomEvent<Meal>)=>{
+          const start=this.selectedStart;
+          if(start===e.detail.week_start && start)await this.perform(async id=>{const week=await this.loadCalendar();if(id===this.run && this.selectedStart===start)this.selectedWeek=week;});
+        }}
+        @edit-day=${this.openDay} @copy-meal=${this.chooseCopyDate} .cardConfig=${guard([this.entity,this.heading,plan,edit,copyMeals], () => ({entity:this.entity,title:this.heading,calendar:true,edit_days:plan,edit_recipes:edit,copy_meals:copyMeals}))}
         .hass=${home}></${calendarTag}>` : nothing}
       </div>${this.day && data ? this.dayMenu(data) : nothing}${this.copyMenu()}`;
   }

@@ -106,8 +106,8 @@ public sealed class RecipeService(PlannerDbContext db, TimeProvider clock)
         var recipe = id is Guid key ? await ForUpdateAsync(key, version, ct) :
             new Recipe { IsStandard = !generated, SourceSlug = verifiedSource };
         if (id is null) db.Add(recipe);
-        var notes = recipe.SourceSlug is null ? null : input.AdaptationNotes?.Trim();
-        if (recipe.SourceSlug != null && id.HasValue && notes is null)
+        var notes = recipe.SourceSlug != null || id.HasValue ? input.AdaptationNotes?.Trim() : null;
+        if (id.HasValue && notes is null)
             notes = await db.RecipeRevisions.Where(r => r.RecipeId == recipe.Id && r.Number == recipe.LatestNumber)
                 .Select(r => r.AdaptationNotes).SingleAsync(ct);
         var revision = new RecipeRevision

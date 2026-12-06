@@ -84,6 +84,61 @@ test("mobile dinner, real decoded photos, pinned recipe, batch-scaled ingredient
   } finally {await page.close();}
 });
 
+test("edit the opened meal, review online steps or an AI proposal, and remove only that slot",async()=>{
+  const page=await setup(420);
+  try{
+    await page.evaluate(()=>{
+      const card=document.querySelector("mealplanner-week-card");
+      window.mealWrites=[];
+      card.hass={...window.home,user:{is_admin:true},fetchWithAuth:async(path,opts)=>{
+        const action=new URL(path,location.href).pathname.split("/").pop(), request=opts?.body&&JSON.parse(opts.body);
+        const recipe={id:"a35f59ad-e075-4688-9d4c-9a4f158c6dd5",version:"current",revision:3,
+          name:"Mørbrad",description:"",difficulty:"Easy",baseServings:2,preparationMinutes:10,cookingMinutes:20,
+          nutritionPerServing:{calories:500,proteinGrams:40,carbohydrateGrams:20,fatGrams:12},tags:[],seasonMonths:[],favorite:false};
+        const detail={recipe,ingredients:[{name:"Kartofler",quantity:320,unit:"Gram"}],steps:["Kog kartoflerne."]};
+        if(action==="manage"){
+          if(request.resource.endsWith("/reference"))return Response.json({url:"https://foodhero.org/recipes/potatoes",name:"Potatoes",ingredients:["Potatoes"],method:"Boil the potatoes."});
+          if(request.resource.endsWith("/suggest-update"))return Response.json({...request.body.draft,description:"AI-forslag"});
+          return Response.json(detail);
+        }
+        if(action==="meal-update"||action==="meal-remove"){window.mealWrites.push({action,request});return Response.json(detail);}
+        return window.home.fetchWithAuth(path,opts);
+      }};
+    });
+    await page.getByRole("button",{name:/Vis opskrift/}).click();
+    const dialog=page.getByRole("dialog");
+    await dialog.getByRole("button",{name:"Redigér eller opdatér opskrift"}).click();
+    await dialog.getByText(/Dagen bruger en ældre version/).waitFor();
+    await dialog.getByText("Opdatér fra nettet eller AI").click();
+    await dialog.getByLabel(/Opskriftslink/).fill("https://foodhero.org/recipes/potatoes");
+    await dialog.getByRole("button",{name:"Hent oplysninger fra nettet"}).click();
+    await dialog.getByRole("button",{name:"Brug kildens fremgangsmåde"}).click();
+    assert.equal(await dialog.getByLabel(/ét trin pr. linje/).inputValue(),"Boil the potatoes.");
+    assert.match(await dialog.getByLabel("Tilpasninger fra originalopskriften").inputValue(),/foodhero.org\/recipes\/potatoes/);
+    await dialog.getByText("Fortryd forslag").click();
+    assert.equal(await dialog.getByLabel(/ét trin pr. linje/).inputValue(),"Kog kartoflerne.");
+    await dialog.getByText("Opdatér fra nettet eller AI").click();
+    await dialog.getByRole("button",{name:"Lav AI-forslag"}).click();
+    await dialog.getByText(/AI-forslaget er klar/).waitFor();
+    assert.equal(await dialog.getByLabel("Beskrivelse").inputValue(),"AI-forslag");
+    assert.equal(await page.evaluate(()=>window.mealWrites.length),0);
+    await dialog.getByRole("button",{name:"Gem for denne dag og i biblioteket"}).click();
+    await dialog.waitFor({state:"detached"});
+    await page.getByRole("button",{name:/Vis opskrift/}).click();
+    page.once("dialog", d=>d.dismiss());
+    await dialog.getByRole("button",{name:"Fjern fra denne dag"}).click();
+    assert.equal(await page.evaluate(()=>window.mealWrites.length),1);
+    page.once("dialog", d=>d.accept());
+    await dialog.getByRole("button",{name:"Fjern fra denne dag"}).click();
+    await dialog.waitFor({state:"detached"});
+    const [edit,remove]=await page.evaluate(()=>window.mealWrites);
+    assert.equal(edit.request.slot.revision,2);
+    assert.equal(edit.request.version,"current");
+    assert.equal(edit.request.recipe.description,"AI-forslag");
+    assert.deepEqual(remove.request,edit.request.slot);
+  }finally{await page.close();}
+});
+
 test("tablet grid, error recovery, empty week and unavailable states",async () => {
   const page = await setup(850,{layout:"grid",columns:3,highlight_today:false,show_images:false});
   try {
