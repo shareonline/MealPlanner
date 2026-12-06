@@ -41,6 +41,7 @@ public sealed class LocalAgentWorkflowTests
     [InlineData("auto")]
     [InlineData("test")]
     [InlineData("test-failure")]
+    [InlineData("background")]
     public async Task RecipeOnlyWorkerPublishesIllustratedWeek(string source)
     {
         await using var api = new ApiFixture();
@@ -64,7 +65,20 @@ public sealed class LocalAgentWorkflowTests
         const string probe = history + "/week?start=2034-01-07";
         Assert.Equal(HttpStatusCode.Forbidden, (await api.Reader.GetAsync(history, ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await api.Reader.PostAsync(probe, null, ct)).StatusCode);
-        var generating = api.Admin.PostAsync(diagnostic ? probe : week + "/generate?source=" + source, null, ct);
+        var jobRoute = week + "/jobs/" + Guid.NewGuid();
+        var input = new { action = "generate", source = "provider", expected = Array.Empty<object>() };
+        var background = source == "background";
+        var generating = background ? api.Admin.PostAsJsonAsync(jobRoute, input, ct) :
+            api.Admin.PostAsync(diagnostic ? probe : week + "/generate?source=" + source, null, ct);
+        if (background)
+        {
+            // The start request has ended before the worker even claims the assignment.
+            Assert.Equal(HttpStatusCode.Accepted, (await generating).StatusCode);
+            Assert.Equal(HttpStatusCode.Accepted, (await api.Admin.PostAsJsonAsync(jobRoute, input, ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await api.Reader.GetAsync(jobRoute, ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict,
+                (await api.Admin.PostAsJsonAsync(week + "/jobs/" + Guid.NewGuid(), input, ct)).StatusCode);
+        }
         if (diagnostic)
         {
             Assert.Equal(HttpStatusCode.Accepted, (await generating).StatusCode);
@@ -120,6 +134,15 @@ public sealed class LocalAgentWorkflowTests
             var calendar = await api.Reader.GetFromJsonAsync<JsonArray>("/api/mealplans/upcoming?from=2034-01-07&days=7",ct);
             Assert.Empty(calendar!);
             return;
+        }
+        if (background)
+        {
+            var done = await api.Admin.GetFromJsonAsync<JsonObject>(jobRoute, ct);
+            Assert.Equal("ok", (string?)done!["status"]);
+            var replay = await api.Admin.PostAsJsonAsync(jobRoute, input, ct);
+            Assert.Equal("ok", (string?)(await replay.Content.ReadFromJsonAsync<JsonObject>(ct))!["status"]);
+            // A lost completion acknowledgement must not cause another generation.
+            (await api.Admin.PostAsJsonAsync($"/api/local-agent/{job.Id}/complete", menu, ct)).EnsureSuccessStatusCode();
         }
         Assert.Contains("publish",codes);
         var rows = await api.Reader.GetFromJsonAsync<JsonArray>(week + "/ingredients", ct);

@@ -91,8 +91,8 @@ class WeekView(HomeAssistantView):
         return await self._handle(request, entity_id, action, True)
 
     async def _handle(self, request, entity_id, action, write):
-        if action not in (("diagnostic-week", "generate", "edit", "weights", "household", "connection", "connection-test", "codex-test", "members", "member-token", "worker", "manage")
-                          if write else ("diagnostics", "calendar", "ingredients", "weights", "search", "recipe", "permissions", "household", "connection", "members")):
+        if action not in (("job-start", "diagnostic-week", "generate", "edit", "weights", "household", "connection", "connection-test", "codex-test", "members", "member-token", "worker", "manage")
+                          if write else ("job-status", "diagnostics", "calendar", "ingredients", "weights", "search", "recipe", "permissions", "household", "connection", "members")):
             raise web.HTTPNotFound
         user = request[KEY_HASS_USER]
         admin_action = action in ("diagnostics", "diagnostic-week", "connection", "connection-test", "codex-test", "members", "member-token", "worker")
@@ -103,7 +103,7 @@ class WeekView(HomeAssistantView):
         try:
             if not user.is_admin:
                 client = client.for_user(user.id)
-                if write or action in ("search", "recipe", "household"):
+                if write or action in ("job-status", "search", "recipe", "household"):
                     permissions = await client.request("GET", "kitchen/permissions")
                     right = "edit" if action in ("weights", "household") else "plan"
                     if permissions.get(right) is not True:
@@ -115,6 +115,12 @@ class WeekView(HomeAssistantView):
             if action == "permissions":
                 result = await client.request("GET", "kitchen/permissions")
                 result["admin"] = user.is_admin and result.get("admin") is True
+            elif action in ("job-start", "job-status"):
+                job_id = UUID(request.query["id"])
+                result = await client.request("POST" if write else "GET", f"weeks/{start}/jobs/{job_id}",
+                                              body=body if write else None)
+                if result.get("status") == "ok":
+                    request.app[KEY_HASS].async_create_task(coordinator.async_request_refresh())
             elif action == "diagnostics":
                 result = await client.request("GET", "kitchen/diagnostics")
             elif action == "diagnostic-week":
@@ -214,6 +220,8 @@ class WeekView(HomeAssistantView):
         except Missing:
             return web.json_response({"code": "missing_recipe" if action == "recipe" else "update_api"}, status=404)
         except RequestRejected as err:
+            if action in ("job-start", "job-status") and err.target in ("active_job", "job_gone"):
+                return web.json_response({"code": err.target}, status=err.status)
             if err.target == "photo_source" and action in ("edit", "generate"):
                 return web.json_response({"code":"photo_source"}, status=err.status)
             if err.target == "local_agent" and action in ("edit", "generate"):

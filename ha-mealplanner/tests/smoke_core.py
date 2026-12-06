@@ -278,8 +278,14 @@ async def verify_empty_installation(hass, url, token, port):
             assert (await call("GET", "calendar"))["meals"] == calendar["meals"]
             assert not await call("GET", "search", q="Codex-testgryde")
             rows = (await call("GET", "calendar"))["meals"]
-            await call("POST", "edit", body={"action":"day", "date":rows[0]["date"], "source":"provider", "withPhotos":False,
-                "expected":week_slots(rows)})
+            job_id = str(uuid4())
+            accepted = await call("POST", "job-start", id=job_id, body={"action":"day", "date":rows[0]["date"],
+                                  "source":"provider", "withPhotos":False, "expected":week_slots(rows)})
+            assert accepted["id"] == job_id
+            async with asyncio.timeout(30):
+                while (job := await call("GET", "job-status", id=job_id))["status"] == "running":
+                    await asyncio.sleep(.2)
+            assert job["status"] == "ok", job
             after_ai = (await call("GET", "calendar"))["meals"]
             assert after_ai[0]["name"] == "Kartoffelfad fra testmodellen" and rows[1:] == after_ai[1:]
         diagnostics = await call("GET", "diagnostics")

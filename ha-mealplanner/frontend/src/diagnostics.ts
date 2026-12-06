@@ -2,7 +2,7 @@ import {LitElement, css, html, nothing} from "lit";
 import {version} from "../../../custom_components/mealplanner/manifest.json";
 
 interface TimelineEvent {at:string; code:string; count?:number|null}
-interface Run {id:string; week:string; action:string; source:string; photos:boolean; started:string; status:string;
+export interface Run {id:string; week:string; action:string; source:string; photos:boolean; started:string; status:string;
   events:TimelineEvent[]; lastHeartbeat?:string; finished?:string; reason?:string; httpStatus?:number}
 interface Report {apiVersion:string; now:string; started:string; runs:Run[];
   agent:{containerRelease?:string;online:boolean;containerOnline:boolean;busy:boolean;pickedUp:boolean;lastContainerSeen?:string}}
@@ -34,6 +34,11 @@ const labels:Record<string,[string,string]> = {
   provider_unavailable:["Udbyderen svarede ikke som forventet","Provider unavailable"],unexpected:["Intern API-fejl","Internal API error"],
   cancelled:["Anmodningen blev afbrudt","Request cancelled"],restart:["API’et genstartede under opgaven","API restarted during this job"]
 };
+
+export function stageLabel(code:string, language:string) {
+  const pair=labels[code];
+  return pair ? pair[language.startsWith("en") ? 1 : 0] : code;
+}
 
 class MealDiagnostics extends LitElement {
   static properties = {language:{},week:{},request:{attribute:false},report:{state:true},selected:{state:true},error:{state:true},

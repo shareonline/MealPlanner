@@ -1,5 +1,5 @@
 """Exercise the release in Debian systemd with a simulated personal Codex login."""
-from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 import hashlib
 import json
 import time
@@ -156,28 +156,49 @@ def exercise_codex():
             assert m.local_api("GET", calendar, admin) == meals
             m.local_api("POST", "weeks/2035-05-05/generate?source=library", admin)
             # Exercise the installed worker with a week longer than the presence window.
-            req = Request(f"http://127.0.0.1:{m.PORT}/api/weeks/2036-06-07/generate?source=provider&withPhotos=false",
-                          method="POST", headers={"Authorization": "Bearer " + admin})
-            def generate_week():
-                with urlopen(req, timeout=90) as reply:
-                    return json.load(reply)
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                generation = pool.submit(generate_week)
-                for _ in range(20):
-                    if m.local_api("GET", "kitchen/connection", admin)["containerBusy"]:
-                        break
-                    time.sleep(0.5)
-                else:
-                    raise AssertionError("Container did not pick up the week")
-                time.sleep(32)
-                state = m.local_api("GET", "kitchen/connection", admin)
-                assert state["containerOnline"] and state["containerBusy"]
-                trace = m.local_api("GET", "kitchen/diagnostics", admin)["runs"][0]
-                assert trace["status"] == "running" and trace["lastHeartbeat"]
-                assert "container_picked_up" in [e["code"] for e in trace["events"]]
-                assert len(generation.result()["meals"]) == 7
+            route = "weeks/2036-06-07/jobs/" + str(uuid4())
+            payload = {"action":"generate", "source":"provider", "expected":[], "withPhotos":False}
+            request = Request(f"http://127.0.0.1:{m.PORT}/api/" + route, method="POST",
+                              data=json.dumps(payload).encode(),
+                              headers={"Authorization":"Bearer " + admin, "Content-Type":"application/json"})
+            with urlopen(request, timeout=5) as reply:
+                assert reply.status == 202
+                run_id = json.load(reply)["id"]
+            # Close the initiating connection and reattach while the installed CLI is busy.
+            for _ in range(20):
+                if m.local_api("GET", "kitchen/connection", admin)["containerBusy"]:
+                    break
+                time.sleep(.5)
+            else:
+                raise AssertionError("Container did not pick up the week")
+            time.sleep(32)
+            replay = m.local_api("POST", route, admin, payload)
+            assert replay["id"] == run_id and replay["status"] == "running" and replay["lastHeartbeat"]
+            assert "container_picked_up" in [e["code"] for e in replay["events"]]
+            for _ in range(90):
+                report = m.local_api("GET", route, admin)
+                if report["status"] != "running":
+                    break
+                time.sleep(.5)
+            assert report["status"] == "ok", report
+            assert len(m.local_api("GET", "mealplans/upcoming?from=2036-06-07&days=7", admin)) == 7
             draft = m.local_api("POST", "mealplans/generate", admin, {"startDate":"2035-05-12","days":2,"useAi":True})
             assert len(draft["meals"]) == 2
+            interrupted = "weeks/2036-06-14/jobs/" + str(uuid4())
+            m.local_api("POST", interrupted, admin, payload)
+            for _ in range(25):
+                if m.local_api("GET", "kitchen/connection", admin)["containerBusy"]:
+                    break
+                time.sleep(.5)
+            else:
+                raise AssertionError("Container did not pick up the restart test")
+            original_run("systemctl", "restart", "mealplanner.service")
+            m.healthy()
+            report = m.local_api("GET", interrupted, admin)
+            assert (report["status"], report["reason"]) == ("interrupted", "restart"), report
+            assert m.local_api("POST", interrupted, admin, payload)["status"] == "interrupted"
+            assert m.local_api("GET", "mealplans/upcoming?from=2036-06-14&days=7", admin) == []
+            assert m.local_api("GET", route, admin)["status"] == "ok"
         finally:
             installed_cli.replace(cli)
 

@@ -12,6 +12,12 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+class ApiResponseError(RuntimeError):
+    def __init__(self, status, title):
+        self.status = status
+        super().__init__(f"MealPlanner HTTP {status}: {str(title)[:250]}")
+
+
 class MealPlanner:
     def __init__(self):
         self.base = os.environ["MEALPLANNER_URL"].rstrip("/")
@@ -34,4 +40,4 @@ class MealPlanner:
                 title = json.load(err).get("title", err.reason)
             except (ValueError, AttributeError):
                 title = err.reason
-            raise RuntimeError(f"MealPlanner HTTP {err.code}: {str(title)[:250]}") from None
+            raise ApiResponseError(err.code, title) from None

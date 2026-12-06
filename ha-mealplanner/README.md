@@ -102,6 +102,11 @@ The smoke test also accepts `MEALPLANNER_TEST_URL` and `MEALPLANNER_TEST_TOKEN_F
 
 ### Fejlsøgning af en AI-uge
 
+Når du vælger **Generér uge med AI** eller bruger AI til at udskifte en ret, får opgaven et id i containerens API. Panelet viser det aktuelle trin og henter status med korte kald. Du kan lukke panelet undervejs. Åbn det igen i samme browser med samme Home Assistant-bruger for at følge opgaven. Ved en afbrudt forbindelse fortsætter panelet med at spørge efter samme id.
+
+Hvis selve API’et genstarter under arbejdet, kan du finde opgaven som **Afbrudt** i fejlsøgningen. Tjek den viste uge, før du prøver igen. De seneste 20 forløb gemmes i containeren.
+
+
 Åbn **AI-forbindelse → Åbn fejlsøgning** som administrator. Her vises API-version, seneste kontakt fra containeragenten og en tidslinje for AI-generering og udskiftning af retter. Vælg en tidligere opgave for at se, om den nåede billedkilderne, agenten, kontrollen af opskrifterne og databasen.
 
 **Start ugeprøve** bruger den rigtige Codex-agent i containeren til syv retter for den viste uge. Prøven bruger din Codex-kvote og ruller prøvens databaseændringer tilbage. Slå billeder fra for at afgrænse en fejl til billedkilderne. Du kan lukke panelet og åbne historikken igen, mens prøven kører. **Hent diagnoserapport** eksporterer status og den valgte opgaves hændelser som JSON. På den administrerede container bevares de seneste 20 rapporter i API'ets datamappe over genstart. Diagnoserne indeholder fejlkoder og tidspunkter frem for API-nøgler, prompts eller rå CLI-output.

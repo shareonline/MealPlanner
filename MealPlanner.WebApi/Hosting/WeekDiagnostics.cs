@@ -8,7 +8,7 @@ namespace MealPlanner.WebApi.Hosting;
 public sealed record WeekEvent(DateTimeOffset At, string Code, int? Count);
 public sealed record WeekReport(Guid Id, DateOnly Week, string Action, string Source, bool Photos,
     DateTimeOffset Started, string Status, WeekEvent[] Events, DateTimeOffset? LastHeartbeat = null,
-    DateTimeOffset? Finished = null, int? HttpStatus = null, string? Reason = null);
+    DateTimeOffset? Finished = null, int? HttpStatus = null, string? Reason = null, string? RequestHash = null);
 
 // Reports contain only server-defined codes, dates and counts. Prompts, credentials and CLI output never enter the journal.
 public sealed class WeekDiagnostics
@@ -52,14 +52,14 @@ public sealed class WeekDiagnostics
 
     public WeekReport[] Snapshot() { lock (gate) return runs.ToArray(); }
 
-    public Guid Begin(DateOnly week, string action, string source, bool photos)
+    public Guid Begin(DateOnly week, string action, string source, bool photos, Guid? requestId = null, string? requestHash = null)
     {
         lock (gate)
         {
             if (action == "test" && runs.Any(r => r.Action == "test" && r.Status == "running"))
                 throw PlannerException.Conflict("Der kører allerede en ugeprøve.");
-            var id = Guid.NewGuid();
-            runs.Insert(0, new(id, week, action, source, photos, clock.GetUtcNow(), "running", []));
+            var id = requestId ?? Guid.NewGuid();
+            runs.Insert(0, new(id, week, action, source, photos, clock.GetUtcNow(), "running", [], RequestHash: requestHash));
             if (runs.Count > 20)
             {
                 var old = runs.FindLastIndex(r => r.Status != "running");

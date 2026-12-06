@@ -1,11 +1,11 @@
 """Service weekly generation requests with a locally signed-in Codex or Claude CLI."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor, wait
 import json
 import os
 import re
 from pathlib import Path
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -13,10 +13,10 @@ import tempfile
 import time
 from uuid import UUID
 
-from mealplanner_client import MealPlanner
+from mealplanner_client import ApiResponseError, MealPlanner
 
 
-def generate(executable, agent, prompt, days=7):
+def generate(executable, agent, prompt, days=7, heartbeat=None):
     with tempfile.TemporaryDirectory(prefix="mealplanner-") as directory:
         output = Path(directory) / "week.json"
         if agent == "codex":
@@ -26,9 +26,34 @@ def generate(executable, agent, prompt, days=7):
             args = ["-p", "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
                     "--no-session-persistence", "--output-format", "text"]
         env = {k: v for k, v in os.environ.items() if not k.startswith("MEALPLANNER_")}
-        result = subprocess.run([executable, *args], input=prompt, text=True, encoding="utf-8",
-                                cwd=directory, env=env, capture_output=True, timeout=300 if days and days > 1 else 155, check=True)
-        text = output.read_text(encoding="utf-8") if agent == "codex" else result.stdout
+        deadline = time.monotonic() + (300 if days and days > 1 else 155)
+        with subprocess.Popen([executable, *args], text=True, encoding="utf-8", cwd=directory, env=env,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              start_new_session=os.name == "posix") as process:
+            try:
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise subprocess.TimeoutExpired(executable, 300 if days and days > 1 else 155)
+                    try:
+                        stdout, stderr = process.communicate(prompt, timeout=min(remaining, 6))
+                        break
+                    except subprocess.TimeoutExpired:
+                        prompt = None  # communicate resumes the same pipes after a timeout.
+                        if heartbeat:
+                            heartbeat()
+                if process.returncode:
+                    raise subprocess.CalledProcessError(process.returncode, executable, stderr=stderr)
+            finally:
+                if process.poll() is None:
+                    try:
+                        if os.name == "posix":
+                            os.killpg(process.pid, signal.SIGKILL)
+                        else:
+                            process.kill()
+                    except ProcessLookupError:
+                        pass
+        text = output.read_text(encoding="utf-8") if agent == "codex" else stdout
         text = text.strip().removeprefix("```json").removesuffix("```").strip()
         menu = json.loads(text)
         if not isinstance(menu, dict):
@@ -79,16 +104,26 @@ def main():
                 try:
                     json_result = job.get("jsonResult") is True
                     days = None if json_result else job.get("days", 7)
-                    with ThreadPoolExecutor(max_workers=1) as pool:
-                        task = pool.submit(generate, executable, args.agent, job["prompt"], days)
-                        if job.get("heartbeat"):
-                            while not wait([task], timeout=6).done:
-                                try:
-                                    api.call("POST", path + "/heartbeat", timeout=4)
-                                except (OSError, RuntimeError) as err:
-                                    print(f"Heartbeat failed ({type(err).__name__}).", file=sys.stderr, flush=True)
-                        result = task.result()
-                    api.call("POST", path + ("/json" if json_result else "/complete"), result)
+                    def heartbeat():
+                        try:
+                            api.call("POST", path + "/heartbeat", timeout=4)
+                        except (OSError, ApiResponseError) as err:
+                            if isinstance(err, ApiResponseError) and err.status in (401, 403, 404, 410):
+                                raise
+                            print(f"{path}: heartbeat failed ({getattr(err, 'status', type(err).__name__)}); retrying.", flush=True)
+                    result = generate(executable, args.agent, job["prompt"], days, heartbeat if job.get("heartbeat") else None)
+                    for attempt in range(3):
+                        try:
+                            api.call("POST", path + ("/json" if json_result else "/complete"), result, timeout=5)
+                            break
+                        except (OSError, ApiResponseError) as err:
+                            if attempt == 2 or isinstance(err, ApiResponseError) and err.status < 500 and err.status != 429:
+                                raise
+                            time.sleep(1 + attempt)
+                except ApiResponseError as err:
+                    print(f"{path}: HTTP {err.status}.", file=sys.stderr, flush=True)
+                    if err.status not in (401, 403, 404, 410):
+                        api.call("POST", path + "/fail?reason=delivery")
                 except subprocess.TimeoutExpired:
                     print("Generation exceeded the CLI time limit.", file=sys.stderr, flush=True)
                     api.call("POST", path + "/fail?timedOut=true")

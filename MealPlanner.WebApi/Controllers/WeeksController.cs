@@ -1,135 +1,38 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using MealPlanner.Application;
-using MealPlanner.Domain;
-using MealPlanner.Infrastructure.Persistence;
 using MealPlanner.Infrastructure.Planning;
-using MealPlanner.Infrastructure.Recipes;
 using MealPlanner.WebApi.Hosting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace MealPlanner.WebApi.Controllers;
 
 [ApiController, Route("api/weeks/{start}")]
-public sealed class WeeksController(PlannerDbContext db, SettingsService settings, GenerationService generator,
-    RecipeService recipes, PlanService plans, ShoppingService shopping, TimeProvider clock, PhotoRecipeCatalog catalog, WeekKitchen kitchen, WeekActivity activity) : ControllerBase
+public sealed class WeeksController(WeekPlanning planning, WeekJobRunner jobs) : ControllerBase
 {
-    private static DateOnly End(DateOnly start) => start.DayNumber <= DateOnly.MaxValue.DayNumber - 6
-        ? start.AddDays(6) : throw PlannerException.Invalid("Choose a valid seven-day period.");
-
     [HttpGet("ingredients")]
     public Task<List<ShoppingItem>> Ingredients(DateOnly start, CancellationToken ct)
-    {
-        End(start);
-        return shopping.WeekAsync(start, ct);
-    }
-
-    private async Task EnsureEmptyAsync(DateOnly start, CancellationToken ct)
-    {
-        var end = End(start);
-        if (await db.MealPlans.AnyAsync(p => p.Status == PlanStatus.Published && p.StartDate <= end && p.EndDate >= start, ct))
-            throw PlannerException.Conflict("This week overlaps a published plan. Choose another week.");
-    }
+        => planning.Ingredients(start, ct);
 
     [HttpGet("prompt"), Authorize(Policy = "Plan")]
-    public async Task<object> Prompt(DateOnly start, string? language, CancellationToken ct, bool withPhotos = true)
-    {
-        await EnsureEmptyAsync(start, ct);
-        var household = await settings.ReadAsync(ct);
-        var prompt = DinnerPrompt.Build(start, household, language) + await recipes.ExclusionPromptAsync(ct);
-        if (withPhotos) prompt += PhotoRecipeCatalog.Instructions(await catalog.ForWeekAsync(household, 7, ct));
-        return new { prompt };
-    }
+    public Task<object> Prompt(DateOnly start, string? language, CancellationToken ct, bool withPhotos = true)
+        => planning.Prompt(start, language, ct, withPhotos);
 
     [TraceWeek, HttpPost("generate"), Authorize(Policy = "Plan")]
-    public async Task<PlanView> Generate(DateOnly start, CancellationToken ct, string source = "library", string? language = null, bool withPhotos = true)
-    {
-        await EnsureEmptyAsync(start, ct);
-        if (source is "provider" or "local" or "auto")
-        {
-            var household = await settings.ReadAsync(ct);
-            var options = await kitchen.Photos(household, 7, withPhotos, ct);
-            var (menu, origin) = await kitchen.Suggest(DinnerPrompt.Build(start, household, language), source, 7, options, ct);
-            return await SaveMenu(start, menu, household, origin, ct, options);
-        }
-        if (source != "library") throw PlannerException.Invalid("Unknown recipe source.");
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        // Seed the empty library only once, including when two weeks are requested concurrently.
-        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(60412026)", ct);
-        await EnsureEmptyAsync(start, ct);
-        await SeedLibrary(ct);
-        var plan = await generator.GenerateAsync(new(start, 7, null), ct, publish: true);
-        await tx.CommitAsync(ct);
-        return plan;
-    }
-
-    private async Task SeedLibrary(CancellationToken ct)
-    {
-        if (!await db.Recipes.AnyAsync(r => r.IsStandard || r.SourceSlug == null, ct))
-        {
-            var json = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
-            foreach (var resource in new[] { "DecemberWeek", "MoreDinners" })
-            {
-                using var stream = typeof(WeeksController).Assembly.GetManifestResourceStream($"MealPlanner.WebApi.Examples.{resource}.json")!;
-                foreach (var recipe in (await JsonSerializer.DeserializeAsync<RecipeInput[]>(stream, json, ct))!)
-                    await recipes.SaveAsync(null, default, recipe, ct);
-            }
-        }
-    }
+    public Task<PlanView> Generate(DateOnly start, CancellationToken ct, string source = "library", string? language = null, bool withPhotos = true)
+        => planning.Generate(start, ct, source, language, withPhotos);
 
     [TraceWeek, HttpPost("edit"), Authorize(Policy = "Plan")]
-    public async Task<object> Edit(DateOnly start, WeekEdit input, CancellationToken ct)
-    {
-        await new WeekEditing(db, plans).EditAsync(start, input, async (first, count, excluded, token) => {
-            var household = await settings.ReadAsync(token);
-            if (input.Source == "library")
-            {
-                await SeedLibrary(token);
-                return await generator.SelectMealsAsync(new(first, count, null), household, first, count, token, excluded);
-            }
-            var ids = excluded.Values.ToArray();
-            var oldNames = await db.RecipeRevisions.Where(r => ids.Contains(r.RecipeId) && r.Number == r.Recipe.LatestNumber)
-                .Select(r => r.Name).ToListAsync(token);
-            var prompt = DinnerPrompt.Build(first, household, input.Language, count) + "\nChoose alternatives to " + JsonSerializer.Serialize(oldNames);
-            var options = await kitchen.Photos(household, count, input.WithPhotos, token);
-            var (menu, _) = await kitchen.Suggest(prompt, input.Source, count, options, token);
-            return await kitchen.StoreDinners(first, menu, household, token, options);
-        }, ct);
-        return new { start };
-    }
+    public Task<object> Edit(DateOnly start, WeekEdit input, CancellationToken ct)
+        => planning.Edit(start, input, ct);
 
     [HttpPost("recipes"), Authorize(Policy = "Plan")]
-    public async Task<PlanView> FromAgent(DateOnly start, WeekRecipes menu, CancellationToken ct)
-    {
-        await EnsureEmptyAsync(start, ct);
-        if (menu.Recipes.Length != 7 || menu.Recipes.Any(r => r is null)) throw PlannerException.Invalid("Each day needs a recipe.");
-        List<PhotoRecipe>? options = null;
-        if (menu.Recipes.Any(r => r.SourceSlug != null))
-        {
-            await recipes.EnsureNewAsync(menu.Recipes, ct);
-            options = [];
-            foreach (var recipe in menu.Recipes)
-            {
-                if (recipe.SourceSlug == null || await catalog.ReadAsync(recipe.SourceSlug, ct) is not { } photo)
-                    throw new PlannerException(422, "Vælg en kilde med billede for hver af ugens retter.");
-                options.Add(photo);
-            }
-        }
-        return await SaveMenu(start, menu, await settings.ReadAsync(ct), "Household agent", ct, options);
-    }
+    public Task<PlanView> FromAgent(DateOnly start, WeekRecipes menu, CancellationToken ct)
+        => planning.FromAgent(start, menu, ct);
 
-    private async Task<PlanView> SaveMenu(DateOnly start, WeekRecipes menu, PlannerSettings household, string source, CancellationToken ct, List<PhotoRecipe>? options = null)
-    {
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await EnsureEmptyAsync(start, ct);
-        var meals = await kitchen.StoreDinners(start, menu, household, ct, options);
-        activity.Step("publish");
-        var plan = await plans.SaveAsync(null, default, new() { StartDate = start, EndDate = End(start), Meals = meals }, ct,
-            new GenerationRecord { Source = source, GeneratedUtc = clock.GetUtcNow().UtcDateTime });
-        await tx.CommitAsync(ct);
-        return plan;
-    }
+    [HttpPost("jobs/{id:guid}"), Authorize(Policy = "Plan")]
+    public IActionResult StartJob(DateOnly start, Guid id, WeekEdit input)
+        => Accepted(jobs.Start(id, start, input));
 
+    [HttpGet("jobs/{id:guid}"), Authorize(Policy = "Plan")]
+    public WeekReport Job(DateOnly start, Guid id) => jobs.Status(start, id);
 }

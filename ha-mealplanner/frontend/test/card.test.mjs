@@ -207,6 +207,12 @@ test("empty sidebar week, percentages, generation and combined ingredients on mo
           if (opts?.body) weights = JSON.parse(opts.body).weights;
           return Response.json({weights, version});
         }
+        if (path.includes("/job-start")) {
+          window.generation=JSON.parse(opts.body);
+          const id=new URL(path,location.href).searchParams.get("id");
+          const failed=window.generation.withPhotos!==false;
+          return Response.json({id,status:failed?"failed":"ok",reason:failed?"photos_missing":null,events:[]});
+        }
         if (path.includes("/generate")) {
           if (!window.canGenerate) return Response.json({code:"manage_key"}, {status:403});
           window.generation = {path, ...JSON.parse(opts.body)};
@@ -255,6 +261,51 @@ test("empty sidebar week, percentages, generation and combined ingredients on mo
     assert.equal(await table.getByRole("row").count(), 7);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   } finally { await page.close(); }
+});
+
+test("lost start acknowledgement, panel reopen and a temporary gateway error resume the same generation", async () => {
+  const page=await setup(360);
+  try {
+    await page.evaluate(() => {
+      const entity="sensor.household_week";
+      const attributes={...window.home.states[entity].attributes,meals:[]};
+      const hass={...window.home,user:{id:"planner",is_admin:true},states:{[entity]:{state:"0",attributes}},
+        fetchWithAuth:async(path)=>{
+          const url=new URL(path,location.href);
+          const id=url.searchParams.get("id");
+          if (url.pathname.endsWith("/job-start")) {
+            window.starts.push(id);
+            throw TypeError("lost acknowledgement");
+          }
+          if (url.pathname.endsWith("/job-status")) {
+            window.polls.push(id);
+            if (window.polls.length===1) return new Response("",{status:502});
+            return Response.json({id,status:window.releaseJob?"ok":"running",started:new Date().toISOString(),
+              events:[{code:"container_picked_up"}]});
+          }
+          throw Error("Unexpected route "+url.pathname);
+        }};
+      window.starts=[]; window.polls=[];
+      window.reopen=()=>{
+        document.querySelector("main")?.remove();
+        const main=document.createElement("main");
+        const panel=document.createElement(window.panelName);
+        panel.hass=hass;
+        main.append(panel); document.body.append(main);
+      };
+      document.querySelector("mealplanner-week-card").remove();
+      window.reopen();
+    });
+    await page.getByRole("button",{name:"Generér uge med AI"}).click();
+    await page.getByText(/Kontakten er afbrudt/).waitFor();
+    await page.evaluate(()=>window.reopen());
+    await page.getByText(/Codex i containeren hentede opgaven/).waitFor();
+    await page.evaluate(()=>{window.releaseJob=true;});
+    await page.getByText("Ugeplanen er udgivet.").waitFor();
+    const {starts,polls}=await page.evaluate(()=>({starts:window.starts,polls:window.polls}));
+    assert.equal(starts.length,1);
+    assert(polls.length>=3 && polls.every(id=>id===starts[0]));
+  } finally {await page.close();}
 });
 
 test("browse past weeks, jump to ISO week 53 and open its scheduled recipe", async () => {
@@ -341,6 +392,10 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
         if(path.includes("/connection")) {
           if(body)Object.assign(connection,{provider:body.provider,model:body.model,endpoint:body.endpoint,hasKey:!!body.apiKey});
           return Response.json(connection);
+        }
+        if(path.includes("/job-start")){
+          window.edits.push(body);
+          return Response.json({id:new URL(path,location.href).searchParams.get("id"),status:"ok",events:[]});
         }
         if(path.includes("/edit"))window.edits.push(body);
         return Response.json({});

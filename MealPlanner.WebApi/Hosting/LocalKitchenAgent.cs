@@ -3,12 +3,13 @@ using System.Text.Json;
 
 namespace MealPlanner.WebApi.Hosting;
 
-// One household, one outstanding generation. Jobs live only as long as the initiating request.
+// One household, one outstanding agent assignment. Week jobs own their assignment across client reconnects.
 public sealed class LocalKitchenAgent(TimeProvider clock)
 {
     private readonly object gate = new();
     private DateTimeOffset seen, containerCodexSeen, jsonWorkerSeen;
     private Pending? active;
+    private readonly Queue<Guid> delivered = new();
     private string? containerRelease;
     private sealed record Reply(WeekRecipes? Menu = null, JsonElement? Json = null);
     private sealed class Pending(AgentJob job, bool containerOnly, WeekActivity? activity)
@@ -136,10 +137,18 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
     {
         lock (gate)
         {
+            // A worker can lose the HTTP acknowledgement after its result was accepted.
+            if (delivered.Contains(id)) return;
             var p = Claimed(id);
             if (p.Job.JsonResult ? reply.Json?.ValueKind != JsonValueKind.Object : reply.Menu?.Recipes.Length != p.Job.Days)
                 p.Result.SetException(new PlannerException(502, "Agenten kunne ikke levere det ønskede resultat.", "local_agent"));
-            else { p.Activity?.Step("reply"); p.Result.SetResult(reply); }
+            else
+            {
+                delivered.Enqueue(id);
+                if (delivered.Count > 20) delivered.Dequeue();
+                p.Activity?.Step("reply");
+                p.Result.SetResult(reply);
+            }
         }
     }
 }

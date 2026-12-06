@@ -1,4 +1,4 @@
-import "./diagnostics";
+import {stageLabel, type Run} from "./diagnostics";
 import {keyed} from "lit/directives/keyed.js";
 import {LitElement, css, html, nothing} from "lit";
 import {html as staticHtml} from "lit/static-html.js";
@@ -16,6 +16,19 @@ interface FoundRecipe {id:string; name:string; revision:number}
 interface LibraryRecipe {name:string; servings:number; ingredients:Ingredient[]; steps:string[]}
 interface TestRecipe {name:string; baseServings:number; ingredients:Ingredient[]; steps:string[]}
 type Section = "settings" | "ingredients" | "search" | "connection" | "household" | "members" | "manage";
+interface PendingJob {id:string; start:string}
+class RequestError extends Error {
+  constructor(message:string, readonly status:number, code?:string) {super(message,{cause:code});}
+}
+
+function jobId() {
+  // getRandomValues is also available on local HTTP Home Assistant installations.
+  const bytes=crypto.getRandomValues(new Uint8Array(16));
+  bytes[6]=(bytes[6]&15)|64;
+  bytes[8]=(bytes[8]&63)|128;
+  const hex=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join("-");
+}
 
 function slot(m:Meal) {
   return {date:m.date,type:m.type,id:m.id,revision:m.revision,servings:m.servings,leftoverFrom:m.leftover_from};
@@ -42,6 +55,7 @@ class MealPlannerWorkspace extends LitElement {
   private source = "library";
   private preferredAi = "provider";
   private generating = false;
+  private trackingKey = "";
   private diagnosticsOpen = false;
   private needsKey = false;
   private photoFallback?: (library:boolean)=>void;
@@ -133,11 +147,14 @@ class MealPlannerWorkspace extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    this.requestUpdate();
     this.statusTimer = window.setInterval(() => void this.refreshAgentStatus(), 10000);
   }
 
   disconnectedCallback() {
     window.clearInterval(this.statusTimer);
+    this.run++;
+    this.busy=false; this.generating=false; this.trackingKey="";
     super.disconnectedCallback();
   }
 
@@ -165,7 +182,7 @@ class MealPlannerWorkspace extends LitElement {
     }
     const old = changed.get("hass") as Hass | undefined;
     if (changed.has("entity") || (old && old.states[this.entity]?.attributes.start_date !== this.week?.start_date)) {
-      this.run++;
+      this.run++; this.trackingKey="";
       this.testing = undefined; this.testRecipe = undefined; this.generating = false;
       this.selectedStart = undefined; this.selectedWeek = undefined; this.pickingWeek = false;
       this.day = undefined; this.section = undefined; this.message = ""; this.busy = false;
@@ -186,14 +203,15 @@ class MealPlannerWorkspace extends LitElement {
   private async api<T>(action: string, body?: unknown, params:Record<string,string> = {}): Promise<T> {
     const query = new URLSearchParams({start:this.start, ...params});
     const path = "/api/mealplanner/" + encodeURIComponent(this.entity) + "/week/" + action + "?" + query;
-    const response = await this.hass.fetchWithAuth(path, body === undefined ? undefined : {
-      method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)
-    });
+    const options:RequestInit = body === undefined ? {} : {
+      method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)};
+    if (action.startsWith("job-")) options.signal=AbortSignal.timeout(20000);
+    const response = await this.hass.fetchWithAuth(path, options);
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       this.needsKey = data.code === "manage_key";
       if (data.code === "codex_offline" && this.connection) this.connection = {...this.connection,containerOnline:false};
-      throw new Error(data.code ? label(this.t, data.code) : data.message || this.t.unreachable, {cause:data.code});
+      throw new RequestError(data.code ? label(this.t, data.code) : data.message || this.t.unreachable, response.status, data.code);
     }
     return data as T;
   }
@@ -279,6 +297,71 @@ class MealPlannerWorkspace extends LitElement {
     this.section = undefined;
     this.submitPlan("generate", {source,language:this.hass.language,expected:[]});
   }
+  private get jobKey() {
+    return "mealplanner-job-"+this.entity+"-"+(this.hass?.user?.id || "");
+  }
+  protected updated() {
+    if (!this.isConnected || !this.hass?.user || !this.start || this.trackingKey===this.jobKey) return;
+    this.trackingKey=this.jobKey;
+    let pending:PendingJob|null=null;
+    try {pending=JSON.parse(localStorage.getItem(this.jobKey) || "null");} catch {return;}
+    if (!pending || !/^[0-9a-f-]{36}$/i.test(pending.id) || !/^\d{4}-\d{2}-\d{2}$/.test(pending.start)) return;
+    this.selectedStart=pending.start===this.week?.start_date ? undefined : pending.start;
+    this.submitPlan("generate",{},pending);
+  }
+
+  private async followJob(job:PendingJob, body:Record<string,unknown>|undefined, run:number) {
+    const key=this.jobKey;
+    const clear=()=>{
+      if (localStorage.getItem(key)===JSON.stringify(job)) localStorage.removeItem(key);
+    };
+    const same=()=>this.isConnected && this.run===run && this.jobKey===key;
+    const params={start:job.start,id:job.id};
+    let delay=0, report:Run|undefined, submit=!!body, acknowledged=false, retried=false;
+    const started=Date.now();
+    while (same()) {
+      if (delay) await new Promise(resolve=>window.setTimeout(resolve,delay));
+      if (!same()) return;
+      try {
+        const action=submit ? "job-start" : "job-status";
+        submit=false;
+        report=await this.api<Run>(action,action==="job-start" ? body : undefined,params);
+        acknowledged=true;
+      } catch (e) {
+        if (!same()) return;
+        if (e instanceof RequestError && e.status<500 && e.status!==429 && e.status!==408
+            && (e.status!==404 || e.cause==="update_api" || (!acknowledged && body))) {
+          if (e.cause==="job_gone" && body && !acknowledged && !retried && Date.now()-started<60000) {
+            retried=true; submit=true; continue;
+          }
+          clear();
+          if (e.status===404) throw Error(this.t.update_api);
+          throw e;
+        }
+        this.message=this.tr("Kontakten er afbrudt. Henter status igen for samme opgave…","Connection interrupted. Checking the same job again…");
+        delay=Math.min(10000,Math.max(1500,delay*2));
+        continue;
+      }
+      if (!same()) return;
+      if (report?.id!==job.id || !["running","ok","failed","interrupted"].includes(report.status)) {
+        clear();
+        throw Error(this.t.update_api);
+      }
+      const last=report.events.at(-1);
+      if (report.status==="running") {
+        const stage=last ? stageLabel(last.code,this.hass.language) : this.t.planning;
+        this.message=stage+" · "+Math.max(0,Math.floor((Date.now()-Date.parse(report.started))/1000))+" s";
+        delay=2000;
+        continue;
+      }
+      clear();
+      if (report.status==="ok") return;
+      if (report.reason==="photos_missing") throw Error(this.t.photo_source,{cause:"photo_source"});
+      const cause=last && (["cli_login","cli_quota","cli_io","cli_exit","cli_rate_limit","invalid_json","delivery","household_limit"].includes(last.code)) ? last : undefined;
+      const reason=stageLabel(cause?.code || report.reason || "unexpected",this.hass.language);
+      throw Error(reason+(cause?.count ? " "+cause.count : "")+" · "+job.id.slice(0,8));
+    }
+  }
   private editWeek(action:"swap"|"day"|"week", target?:string, source=this.source) {
     const data = this.selectedStart ? this.selectedWeek : this.week;
     if (!data) return;
@@ -287,12 +370,24 @@ class MealPlannerWorkspace extends LitElement {
     this.day = undefined; this.section = undefined;
     this.submitPlan("edit", {action,date,target,expected,source,language:this.hass.language});
   }
-  private submitPlan(route:"edit"|"generate", body:Record<string,unknown>) {
+  private submitPlan(route:"edit"|"generate", body:Record<string,unknown>, resume?:PendingJob) {
     const start=this.start;
     void this.perform(async id => {
-      try { await this.api(route,body,{start}); }
+      const background=!!resume || (body.source!=="library" && (route==="generate" || body.action==="day" || body.action==="week"));
+      try {
+        if (background) {
+          if (!resume && localStorage.getItem(this.jobKey)) {
+            this.trackingKey="";
+            throw Error(this.t.active_job);
+          }
+          const job=resume ?? {id:jobId(),start};
+          localStorage.setItem(this.jobKey,JSON.stringify(job));
+          this.generating=true;
+          await this.followJob(job,resume ? undefined : {...body,action:body.action || "generate"},id);
+        } else await this.api(route,body,{start});
+      }
       catch (e) {
-        if (id===this.run && e instanceof Error && e.cause==="photo_source" && body.source!=="library" && body.withPhotos!==false) {
+        if (!resume && id===this.run && e instanceof Error && e.cause==="photo_source" && body.source!=="library" && body.withPhotos!==false) {
           this.photoFallback=library=>{
             if (start===this.start) this.submitPlan(route,{...body,source:library?"library":body.source,withPhotos:false});
           };
@@ -301,7 +396,13 @@ class MealPlannerWorkspace extends LitElement {
       }
       if (id !== this.run) return;
       if (this.selectedStart) {
-        const week = await this.loadCalendar();
+        let week:Week;
+        try {week=await this.loadCalendar();}
+        catch (e) {
+          if (!background) throw e;
+          this.message=this.tr("Planen er gemt. Åbn ugen igen for at hente den opdaterede kalender.","Plan saved. Reopen the week to load the updated calendar.");
+          return;
+        }
         if (id !== this.run) return;
         this.selectedWeek = week;
       }
@@ -452,7 +553,7 @@ class MealPlannerWorkspace extends LitElement {
   }
   private feedback() {
     return this.busy || this.message ? html`<p role=${this.error ? "alert" : "status"}>
-      ${this.busy ? (this.testing ? this.tr("Venter på svar fra forbindelsen…","Waiting for the connection to respond…") : this.generating ? this.t.planning : this.t.working) : this.message}
+      ${this.busy ? (this.testing ? this.tr("Venter på svar fra forbindelsen…","Waiting for the connection to respond…") : this.generating ? this.message || this.t.planning : this.t.working) : this.message}
       ${this.error && this.needsKey ? html`<a href="/config/integrations/integration/mealplanner">${this.t.integration}</a>` : nothing}</p>
       ${this.error && this.photoFallback ? html`<div class="actions">
         <button @click=${()=>this.photoFallback?.(true)}>${this.tr("Brug biblioteket uden AI","Use library without AI")}</button>
