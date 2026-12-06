@@ -22,6 +22,6 @@ internal static class DinnerPrompt
             or ToTaste as units. Only ToTaste has null quantity. Scale ingredients to baseServings, nutrition to one serving.
             Household and schedule:
             """ + JsonSerializer.Serialize(new { language = language?.StartsWith("en", StringComparison.OrdinalIgnoreCase) == true ? "English" : "Danish",
-                s.Servings, s.MinCalories, s.MaxCalories, s.MinProtein, s.MaxProtein, s.PreferredIngredients, s.Preferences, schedule });
+                s.Servings, s.MinCalories, s.MaxCalories, s.MinProtein, s.MaxProtein, s.PreferredIngredients, s.Preferences, schedule }) + SuggestionFilter.Instructions(s);
     }
 }

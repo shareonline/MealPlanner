@@ -80,12 +80,21 @@ public sealed class SettingsInput : IValidatableObject
     [MaxLength(2000)] public string Preferences { get; init; } = "";
     [Range(0, 7)] public int RyeBreadDays { get; init; } = 1;
     [MaxLength(50)] public string[] PreferredIngredients { get; init; } = [];
+    [MaxLength(100)] public string[]? AvoidedIngredients { get; init; }
+    [MaxLength(100)] public string[]? LessOftenIngredients { get; init; }
+    [MaxLength(100)] public string[]? AvoidedRecipes { get; init; }
+    public bool? SameSourcePhotosOnly { get; init; }
     public bool ScheduleEnabled { get; init; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
         if (PreferredIngredients.Any(i => string.IsNullOrWhiteSpace(i) || i.Length > 160))
             yield return new("Preferred ingredients must contain 1–160 characters.", [nameof(PreferredIngredients)]);
+        foreach (var (list, field, limit) in new[] {
+            (AvoidedIngredients, nameof(AvoidedIngredients), 160), (LessOftenIngredients, nameof(LessOftenIngredients), 160),
+            (AvoidedRecipes, nameof(AvoidedRecipes), 200) })
+            if (list?.Any(item => string.IsNullOrWhiteSpace(item) || item.Length > limit || !item.Any(char.IsLetterOrDigit)) == true)
+                yield return new($"Each entry must contain a name of at most {limit} characters.", [field]);
         if (!TimeZoneInfo.TryFindSystemTimeZoneById(TimeZoneId, out _))
             yield return new("Unknown time zone.", [nameof(TimeZoneId)]);
         if (MinCalories > MaxCalories || MinProtein > MaxProtein)

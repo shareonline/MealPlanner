@@ -41,16 +41,17 @@ public sealed class RecipeImageService(PlannerDbContext db, RecipeService recipe
         using var bitmap = new SKBitmap(new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
         if (codec.GetPixels(bitmap.Info, bitmap.GetPixels()) != SKCodecResult.Success)
             throw PlannerException.Invalid("The image could not be decoded.");
-        return (Encode(bitmap, 1600), Encode(bitmap, 320));
+        return (Encode(bitmap, 2560), Encode(bitmap, 480));
     }
 
-    internal async Task<Guid> StoreAsync(Guid id, Guid version, (byte[] Full, byte[] Thumbnail) data, CancellationToken ct)
+    internal async Task<Guid> StoreAsync(Guid id, Guid version, (byte[] Full, byte[] Thumbnail) data, CancellationToken ct, string? sourceSlug = null)
     {
         var recipe = await recipes.ForUpdateAsync(id, version, ct);
         var image = await db.RecipeImages.FindAsync([id], ct);
         if (image is null) db.Add(image = new RecipeImage { RecipeId = id });
         image.Full = data.Full;
         image.Thumbnail = data.Thumbnail;
+        image.SourceSlug = sourceSlug;
         image.Version = Guid.NewGuid();
         await db.SaveChangesAsync(ct);
         return recipe.Version;
@@ -60,8 +61,8 @@ public sealed class RecipeImageService(PlannerDbContext db, RecipeService recipe
     {
         var scale = Math.Min(1d, (double)limit / Math.Max(bitmap.Width, bitmap.Height));
         var size = new SKImageInfo(Math.Max(1, (int)Math.Round(bitmap.Width * scale)), Math.Max(1, (int)Math.Round(bitmap.Height * scale)));
-        using var resized = bitmap.Resize(size, new SKSamplingOptions(SKFilterMode.Linear));
-        using var encoded = resized.Encode(SKEncodedImageFormat.Webp, 85);
+        using var resized = scale < 1 ? bitmap.Resize(size, new SKSamplingOptions(SKCubicResampler.Mitchell)) : null;
+        using var encoded = (resized ?? bitmap).Encode(SKEncodedImageFormat.Webp, limit > 512 ? 92 : 84);
         return encoded.ToArray();
     }
 

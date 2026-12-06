@@ -11,6 +11,8 @@ export interface Member {id:string; name:string; role?:string; hasToken?:boolean
 export interface Membership {users:Member[]; grants:Member[]}
 export interface Household {
   version:string; timeZoneId:string; weekStartsOn:string; preferences:string; preferredIngredients:string[];
+  avoidedIngredients?:string[]; lessOftenIngredients?:string[]; avoidedRecipes?:string[];
+  sameSourcePhotosOnly?:boolean;
   scheduleEnabled:boolean; days:number; servings:number; weekdayMinutes:number; weekendMinutes:number; minCalories:number;
   maxCalories:number; minProtein:number; maxProtein:number; ryeBreadDays:number;
 }
@@ -77,9 +79,16 @@ export function householdForm(s:Household, tr:Translate, locale:string, save:(bo
     ["ryeBreadDays","Rugbrødsdage om ugen","Rye bread days per week",0,7]
   ] as const;
   const weekdays = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+  const lists = [
+    ["avoidedIngredients",tr("Undgå ingredienser","Avoid ingredients")],
+    ["lessOftenIngredients",tr("Brug ingredienser sjældnere","Use ingredients less often")],
+    ["avoidedRecipes",tr("Undgå opskrifter","Avoid recipes")]
+  ] as const;
   return html`<section><h3>${tr("Husstand","Household")}</h3><form class="detail-form" @submit=${(e:SubmitEvent)=>{
     const f = formValues(e);
     save({...f, ...Object.fromEntries(numbers.map(([k])=>[k, Number(f[k])])), version:s.version,
+      sameSourcePhotosOnly:f.sameSourcePhotosOnly==="on",
+      ...Object.fromEntries(lists.filter(([key])=>key in f).map(([key])=>[key,f[key].split("\n").map(i=>i.trim()).filter(Boolean)])),
       preferredIngredients:f.preferredIngredients.split(",").map(i=>i.trim()).filter(Boolean),scheduleEnabled:f.scheduleEnabled==="on"});
   }}>
     <label>${tr("Tidszone","Time zone")}<input name="timeZoneId" required .value=${s.timeZoneId}></label>
@@ -88,7 +97,14 @@ export function householdForm(s:Household, tr:Translate, locale:string, save:(bo
     ${numbers.map(([key,da,en,min,max])=>html`<label>${tr(da,en)}<input name=${key} type="number" step="1" required min=${min} max=${max} .value=${String(s[key])}></label>`)}
     <label>${tr("Madønsker","Dietary preferences")}<textarea name="preferences" maxlength="2000" .value=${s.preferences}></textarea></label>
     <label>${tr("Foretrukne ingredienser (adskilt med komma)","Preferred ingredients (comma-separated)")}<input name="preferredIngredients" .value=${s.preferredIngredients.join(", ")}></label>
+    ${s.avoidedRecipes ? html`<fieldset class="suggestion-lists"><legend>${tr("Fravalg","Suggestion exclusions")}</legend>
+      <p>${tr("Skriv ét navn pr. linje. Fjern en linje for at få forslag med navnet igen.","Enter one name per line. Remove a line to allow suggestions with that name again.")}</p>
+      ${lists.map(([key,title])=>html`<label>${title}<textarea name=${key} rows="3" .value=${(s[key] ?? []).join("\n")}></textarea></label>`)}
+    </fieldset>` : nothing}
     <label><input name="scheduleEnabled" type="checkbox" .checked=${s.scheduleEnabled}>${tr("Opret automatisk et ugeudkast","Automatically create a weekly draft")}</label>
+    ${s.sameSourcePhotosOnly!==undefined ? html`<label class="photo-policy"><input type="checkbox" name="sameSourcePhotosOnly" .checked=${s.sameSourcePhotosOnly}>
+      <span>${tr("Brug kun billeder fra opskriftens kilde","Only use photos from the recipe source")}
+      <small>${tr("Når feltet er tomt, kan MealPlanner hente et skarpere foto af samme ret hos en anden opskriftskilde.","When unchecked, MealPlanner can fetch a higher-resolution photo of the same dish from another recipe source.")}</small></span></label>` : nothing}
     <button>${tr("Gem husstand","Save household")}</button></form></section>`;
 }
 

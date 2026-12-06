@@ -33,7 +33,7 @@ public sealed class DiagnosticWeekRunner(WeekDiagnostics journal, IServiceScopeF
                 var kitchen = services.GetRequiredService<WeekKitchen>();
                 var options = await kitchen.Photos(household, 7, work.Photos, stoppingToken);
                 var (menu, _) = await kitchen.Suggest(DinnerPrompt.Build(work.Start, household, work.Language),
-                    "container", 7, options, stoppingToken);
+                    "container", 7, options, household, stoppingToken);
                 var db = services.GetRequiredService<PlannerDbContext>();
                 await using var tx = await db.Database.BeginTransactionAsync(stoppingToken);
                 var dinners = await kitchen.StoreDinners(work.Start, menu, household, stoppingToken, options);

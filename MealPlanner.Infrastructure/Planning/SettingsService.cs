@@ -44,6 +44,11 @@ public sealed class SettingsService(PlannerDbContext db, TimeProvider clock)
         settings.Preferences = input.Preferences.Trim();
         settings.RyeBreadDays = input.RyeBreadDays;
         settings.PreferredIngredients = input.PreferredIngredients.Select(i => i.Trim().ToLowerInvariant()).Distinct().ToArray();
+        static string[] Names(string[] entries) => entries.Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (input.AvoidedIngredients != null) settings.AvoidedIngredients = Names(input.AvoidedIngredients);
+        if (input.LessOftenIngredients != null) settings.LessOftenIngredients = Names(input.LessOftenIngredients);
+        if (input.AvoidedRecipes != null) settings.AvoidedRecipes = Names(input.AvoidedRecipes);
+        if (input.SameSourcePhotosOnly is bool sameSource) settings.SameSourcePhotosOnly = sameSource;
         settings.ScheduleEnabled = input.ScheduleEnabled;
         await db.SaveChangesAsync(ct);
         return settings;

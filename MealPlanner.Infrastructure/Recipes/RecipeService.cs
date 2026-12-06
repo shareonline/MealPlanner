@@ -14,7 +14,8 @@ public sealed class RecipeService(PlannerDbContext db, TimeProvider clock)
     internal static readonly Expression<Func<RecipeRevision, RecipeCard>> Card = r => new RecipeCard(
         r.RecipeId, r.Number, r.Recipe.Version, r.Name, r.Description, r.BaseServings, r.PreparationMinutes,
         r.CookingMinutes, r.Difficulty, r.NutritionPerServing, r.Tags, r.EstimatedCostDkkPerServing, r.SeasonMonths, r.Recipe.Favorite, r.Recipe.Rating,
-        r.Recipe.Image == null ? null : "/api/recipes/" + r.RecipeId + "/image", r.Recipe.IsStandard, r.Recipe.SourceSlug, r.AdaptationNotes);
+        r.Recipe.Image == null ? null : "/api/recipes/" + r.RecipeId + "/image", r.Recipe.IsStandard, r.Recipe.SourceSlug, r.AdaptationNotes,
+        r.Recipe.Image == null ? null : r.Recipe.Image.SourceSlug);
 
     internal IQueryable<RecipeRevision> Latest => db.RecipeRevisions.AsNoTracking().Where(r => r.Number == r.Recipe.LatestNumber);
 

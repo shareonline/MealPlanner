@@ -88,8 +88,8 @@ export class MealPlannerCard extends LitElement {
         return html`<tr aria-current=${date === data.today ? "date" : nothing}>
           <th scope="row"><span class="weekday">${prettyDate(date, this.locale, {weekday:"long"})}</span>
             <small>${prettyDate(date, this.locale, {day:"numeric",month:"short"})}</small></th>
-          <td>${meals.length ? meals.map(m => html`<button @click=${() => this.openMeal(m)}>${m.name}
-            <small>${label(this.t, m.type)}</small></button>`) : html`<span class="muted">${this.t.unplanned}</span>`}</td>
+          <td>${meals.length ? meals.map(m => html`<button class="calendar-meal" @click=${() => this.openMeal(m)}>
+            ${m.image ? this.photo(m) : nothing}<span>${m.name}<small>${label(this.t, m.type)}</small></span></button>`) : html`<span class="muted">${this.t.unplanned}</span>`}</td>
           ${this.config?.edit_days ? html`<td class="day-action"><button
             aria-label=${this.t.editDay + " " + prettyDate(date, this.locale, {weekday:"long",day:"numeric",month:"long"})}
             @click=${() => this.dispatchEvent(new CustomEvent("edit-day", {detail:date,bubbles:true,composed:true}))}>
@@ -105,7 +105,7 @@ export class MealPlannerCard extends LitElement {
     const avg = (key: "calories" | "proteinGrams") => number(data.meals.reduce((sum,m) => sum + m.nutrition[key],0)/data.meals.length,this.locale);
     return html`<header><h1>${cfg.title || t.title}</h1><span class="range">${prettyDate(data.start_date,this.locale,{day:"numeric",month:"short"})}
       – ${prettyDate(data.end_date,this.locale,{day:"numeric",month:"short",year:"numeric"})}</span></header>
-      <div class="body">
+      <div class="body ${cfg.calendar && hero ? "featured-week" : ""} ${cfg.calendar && !hero ? "calendar-only" : ""}">
         ${planner ? html`<p><a href=${"/" + encodeURIComponent(planner)}>${t.openPlanner}</a></p>` : nothing}
         ${hero ? this.hero(hero) : cfg.highlight_today !== false && data.today >= data.start_date && data.today <= data.end_date && data.meals.length ? html`<p class="empty">${t.none}</p>` : nothing}
         ${cfg.calendar || !data.meals.length ? this.calendar(data) : others.length ? html`<h2 class="section-title">${t.week}</h2>
@@ -136,19 +136,21 @@ export class MealPlannerCard extends LitElement {
     this.dialog?.close();
     if (this.selected) { this.selected = undefined; this.detail = undefined; this.requestUpdate(); }
   }
-  private details(m: Meal, d: RecipeDetail) {
-    const t = this.t, r = d.recipe, portions = m.cook_servings || m.servings;
-    const n = r.nutritionPerServing;
+  private introduction(m: Meal, d: RecipeDetail) {
+    const t = this.t, r = d.recipe;
     return html`<p class="description">${r.description}</p>
       ${photoCredit(r,this.locale.startsWith("en"))}
       <p class="meta">${t.serves} · ${m.servings}
         ${m.cook_servings > m.servings ? html` · ${t.cookFor} ${m.cook_servings}` : nothing}
         · ${t.prep} ${r.preparationMinutes} ${t.time} · ${t.cook} ${r.cookingMinutes} ${t.time} · ${label(t,r.difficulty)}</p>
-      ${m.leftover_from ? html`<p>${t.leftover} ${prettyDate(m.leftover_from,this.locale,{weekday:"long",month:"short",day:"numeric"})}</p>` : nothing}
-      <h3>${t.ingredients} · ${portions} ${t.servings}</h3>
+      ${m.leftover_from ? html`<p>${t.leftover} ${prettyDate(m.leftover_from,this.locale,{weekday:"long",month:"short",day:"numeric"})}</p>` : nothing}`;
+  }
+  private details(m: Meal, d: RecipeDetail) {
+    const t = this.t, r = d.recipe, portions = m.cook_servings || m.servings, n = r.nutritionPerServing;
+    return html`<div class="recipe-columns"><section><h3>${t.ingredients} · ${portions} ${t.servings}</h3>
       <ul class="ingredients">${d.ingredients.map(i => html`<li><span>${i.name}${i.note ? html` <small class="muted">(${i.note})</small>` : nothing}</span>
         <span class="amount">${i.quantity === null ? "" : number(i.quantity * portions / r.baseServings,this.locale,3)} ${label(t,i.unit)}</span></li>`)}</ul>
-      <h3>${t.method}</h3><ol>${d.steps.map(step => html`<li>${step}</li>`)}</ol>
+      </section><section><h3>${t.method}</h3><ol>${d.steps.map(step => html`<li>${step}</li>`)}</ol></section></div>
       <h3>${t.nutrition}</h3><div class="nutrients"><span>${t.calories} · ${number(n.calories,this.locale)} kcal</span>
       <span>${t.show_protein} · ${number(n.proteinGrams,this.locale)} g</span>
       <span>${t.carbs} · ${number(n.carbohydrateGrams,this.locale)} g</span><span>${t.fat} · ${number(n.fatGrams,this.locale)} g</span></div>`;
@@ -161,13 +163,14 @@ export class MealPlannerCard extends LitElement {
         if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) this.closeDialog();
       }}}>
       <div class="modal-head"><button class="close" autofocus aria-label=${t.close} @click=${this.closeDialog}>×</button></div>
-      ${m.image ? this.photo(m,true) : nothing}<div class="dialog-copy"><div class="eyebrow">${prettyDate(m.date,this.locale,{weekday:"long",month:"short",day:"numeric"})}</div>
+      <div class="recipe-intro">${m.image ? this.photo(m,true) : nothing}<div class="dialog-copy"><div class="eyebrow">${prettyDate(m.date,this.locale,{weekday:"long",month:"short",day:"numeric"})}</div>
       <h2 id="recipe-title">${m.name}</h2>
       ${this.config?.copy_meals ? html`<button class="action" @click=${()=>{
         this.closeDialog();
         this.dispatchEvent(new CustomEvent("copy-meal",{detail:m,bubbles:true,composed:true}));
       }}>${this.locale==="en"?"Add to meal plan":"Sæt på madplanen"}</button>` : nothing}
-      ${this.detail ? this.details(m,this.detail) : this.failed ? html`<p role="alert">${t.failed}</p><button class="action" @click=${() => this.openMeal(m)}>${t.retry}</button>`
+      ${this.detail ? this.introduction(m,this.detail) : nothing}</div></div>
+      <div class="recipe-body">${this.detail ? this.details(m,this.detail) : this.failed ? html`<p role="alert">${t.failed}</p><button class="action" @click=${() => this.openMeal(m)}>${t.retry}</button>`
         : html`<p role="status">${t.loading}</p>`}</div></dialog>`;
   }
   protected render() {

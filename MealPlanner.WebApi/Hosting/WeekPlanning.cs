@@ -59,7 +59,7 @@ public sealed class WeekPlanning(PlannerDbContext db, SettingsService settings, 
         {
             var household = await settings.ReadAsync(ct);
             var options = await kitchen.Photos(household, 7, withPhotos, ct);
-            var (menu, origin) = await kitchen.Suggest(DinnerPrompt.Build(start, household, language), source, 7, options, ct);
+            var (menu, origin) = await kitchen.Suggest(DinnerPrompt.Build(start, household, language), source, 7, options, household, ct);
             return await SaveMenu(start, menu, household, origin, ct, options);
         }
         if (source != "library") throw PlannerException.Invalid("Unknown recipe source.");
@@ -101,7 +101,7 @@ public sealed class WeekPlanning(PlannerDbContext db, SettingsService settings, 
                 .Select(r => r.Name).ToListAsync(token);
             var prompt = DinnerPrompt.Build(first, household, input.Language, count) + "\nChoose alternatives to " + JsonSerializer.Serialize(oldNames);
             var options = await kitchen.Photos(household, count, input.WithPhotos, token);
-            var (menu, _) = await kitchen.Suggest(prompt, input.Source, count, options, token);
+            var (menu, _) = await kitchen.Suggest(prompt, input.Source, count, options, household, token);
             return await kitchen.StoreDinners(first, menu, household, token, options);
         }, ct);
         return new { start };
@@ -112,6 +112,7 @@ public sealed class WeekPlanning(PlannerDbContext db, SettingsService settings, 
         await EnsureEmptyAsync(start, ct);
         if (menu.Recipes.Length != 7 || menu.Recipes.Any(r => r is null)) throw PlannerException.Invalid("Each day needs a recipe.");
         List<PhotoRecipe>? options = null;
+        var household = await settings.ReadAsync(ct);
         if (menu.Recipes.Any(r => r.SourceSlug != null))
         {
             await recipes.EnsureNewAsync(menu.Recipes, ct);
@@ -122,8 +123,9 @@ public sealed class WeekPlanning(PlannerDbContext db, SettingsService settings, 
                     throw new PlannerException(422, "Vælg en kilde med billede for hver af ugens retter.");
                 options.Add(photo);
             }
+            await catalog.SelectPhotosAsync(options, household.SameSourcePhotosOnly, ct);
         }
-        return await SaveMenu(start, menu, await settings.ReadAsync(ct), "Household agent", ct, options);
+        return await SaveMenu(start, menu, household, "Household agent", ct, options);
     }
 
     private async Task<PlanView> SaveMenu(DateOnly start, WeekRecipes menu, PlannerSettings household, string source, CancellationToken ct, List<PhotoRecipe>? options = null)

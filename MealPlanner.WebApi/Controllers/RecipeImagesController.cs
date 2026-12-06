@@ -37,6 +37,21 @@ public sealed class RecipeImagesController(RecipeImageService images, RecipeServ
         return new(await images.SaveAsync(id, version, stream, ct));
     }
 
+    [HttpPost("from-source"), Authorize(Policy = "Edit")]
+    public async Task<VersionResponse> FromSource(Guid id, [FromQuery, BindRequired] Guid version,
+        [FromServices] PhotoRecipeCatalog catalog, [FromServices] SettingsService settings,
+        [FromServices] IllustratedRecipeService illustrated, CancellationToken ct)
+    {
+        var recipe = (await recipes.ReadAsync(id, null, ct)).Recipe;
+        if (recipe.Version != version) throw PlannerException.Conflict("The recipe changed. Reload its version.");
+        if (recipe.SourceSlug is null) throw PlannerException.Invalid("Opskriften har ingen billedkilde.");
+        var source = await catalog.ReadAsync(recipe.SourceSlug, ct)
+            ?? throw new PlannerException(422, "Der er intet tilgængeligt foto hos opskriftens kilde.");
+        List<PhotoRecipe> options = [source];
+        await catalog.SelectPhotosAsync(options, (await settings.ReadAsync(ct)).SameSourcePhotosOnly, ct);
+        return new(await illustrated.SavePhotoAsync(id, version, options[0], ct));
+    }
+
     [HttpDelete, Authorize(Policy = "Edit")]
     public async Task<VersionResponse> Delete(Guid id, [FromQuery, BindRequired] Guid version, CancellationToken ct) =>
         new(await images.DeleteAsync(id, version, ct));

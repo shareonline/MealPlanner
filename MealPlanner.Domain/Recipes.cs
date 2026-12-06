@@ -70,6 +70,7 @@ public sealed class RecipeStep
 
 public sealed class RecipeImage
 {
+    public string? SourceSlug { get; set; }
     public Guid RecipeId { get; set; }
     public Guid Version { get; set; } = Guid.NewGuid();
     public byte[] Full { get; set; } = [];

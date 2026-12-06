@@ -31,6 +31,7 @@ const labels:Record<string,[string,string]> = {
   agent_failed:["Agenten kunne ikke levere en opskrift","Agent could not deliver a recipe"],cli_exit:["Codex- eller Claude-processen sluttede med en fejl","Codex or Claude exited with an error"],
   cli_io:["Agenten kunne ikke læse eller skrive resultatet","Worker could not read or write the result"],invalid_json:["CLI-svaret havde forkert format","CLI returned an invalid result"],
   delivery:["API’et afviste agentens aflevering","API rejected the worker’s result"],conflict:["Konflikt med den gemte plan eller en opskrift","Conflict with a saved plan or recipe"],
+  household_exclusions:["Ingen passende ret fundet med husstandens fravalg","No suitable recipe matched the household exclusions"],
   invalid_recipe:["En opskrift opfyldte ikke kravene","A recipe failed validation"],invalid_reply:["Ufuldstændigt svar fra modellen","Incomplete model response"],
   provider_unavailable:["Udbyderen svarede ikke som forventet","Provider unavailable"],unexpected:["Intern API-fejl","Internal API error"],
   provider_config:["Udfyld model og forbindelse under AI-forbindelse","Set up the model and provider under AI connection"],

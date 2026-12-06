@@ -21,11 +21,12 @@ public sealed class WeekKitchen(PhotoRecipeCatalog catalog, RecipeService recipe
         return options;
     }
 
-    public async Task<(WeekRecipes, string)> Suggest(string prompt, string source, int days, List<PhotoRecipe>? options, CancellationToken ct)
+    public async Task<(WeekRecipes, string)> Suggest(string prompt, string source, int days, List<PhotoRecipe>? options, PlannerSettings household, CancellationToken ct)
     {
         if (source is not ("local" or "auto" or "provider" or "container")) throw PlannerException.Invalid("Ukendt opskriftskilde.");
         prompt += await recipes.ExclusionPromptAsync(ct);
         if (options != null) prompt += PhotoRecipeCatalog.Instructions(options);
+        var filter = new SuggestionFilter(household);
         for (var attempt = 0; ; attempt++)
         {
             WeekRecipes? menu = null;
@@ -56,7 +57,16 @@ public sealed class WeekKitchen(PhotoRecipeCatalog catalog, RecipeService recipe
                 throw new PlannerException(502, "AI-udbyderen returnerede en ufuldstændig madplan.");
             if (options != null && menu.Recipes.Any(r => r.AdaptationNotes is null))
                 throw new PlannerException(502, "AI-svaret mangler oplysninger om tilpasninger fra originalopskriften.");
-            try { await recipes.EnsureNewAsync(menu.Recipes, ct); return (menu, origin); }
+            try
+            {
+                foreach (var recipe in menu.Recipes) filter.Check(recipe);
+                await recipes.EnsureNewAsync(menu.Recipes, ct);
+                return (menu, origin);
+            }
+            catch (PlannerException ex) when (ex.Target == "household_exclusions" && attempt == 0)
+            {
+                prompt += "\nReplace the proposal that violated the household exclusions. " + ex.Message;
+            }
             catch (PlannerException ex) when (ex.Status == 409 && attempt == 0)
             {
                 activity.Step("duplicate_retry");
@@ -68,10 +78,12 @@ public sealed class WeekKitchen(PhotoRecipeCatalog catalog, RecipeService recipe
     public async Task<MealInput[]> StoreDinners(DateOnly start, WeekRecipes menu, PlannerSettings household, CancellationToken ct, List<PhotoRecipe>? options)
     {
         await recipes.EnsureNewAsync(menu.Recipes, ct);
+        var filter = new SuggestionFilter(household);
         activity.Step("store", menu.Recipes.Length);
         var meals = new List<MealInput>();
         foreach (var recipe in menu.Recipes)
         {
+            filter.Check(recipe);
             var date = start.AddDays(meals.Count);
             var minutes = date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? household.WeekendMinutes : household.WeekdayMinutes;
             if (recipe.NutritionPerServing.Calories < household.MinCalories || recipe.NutritionPerServing.Calories > household.MaxCalories ||

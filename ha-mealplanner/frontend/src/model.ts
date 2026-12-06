@@ -10,7 +10,8 @@ export interface Meal {
 export interface Week {
   mealplanner_week: boolean; mealplanner_language?:string; today: string; start_date: string; end_date: string; meals: Meal[];
 }
-export interface RecipeSource {sourceSlug?:string; adaptationNotes?:string|null; sourceCredit?:{name:string;url:string;license?:string|null;licenseUrl?:string|null}}
+export interface Credit {name:string;url:string;license?:string|null;licenseUrl?:string|null}
+export interface RecipeSource {sourceSlug?:string; adaptationNotes?:string|null; sourceCredit?:Credit; imageCredit?:Credit|null}
 export interface RecipeDetail {
   recipe: RecipeSource & { name: string; description: string; baseServings: number; preparationMinutes: number;
     cookingMinutes: number; difficulty: string; tags: string[]; nutritionPerServing: Nutrition };

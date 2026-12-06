@@ -23,6 +23,7 @@ class Management extends LitElement {
   static properties = {language:{attribute:false}, edit:{type:Boolean}, call:{attribute:false}, group:{state:true},
     page:{state:true}, list:{state:true}, detail:{state:true}, menu:{state:true}, busy:{state:true}, message:{state:true}, checks:{state:true},stats:{state:true}};
   language="da"; edit=false; call!:Api;
+  avoidRecipe!:(name:string)=>Promise<void>;
   private group:"recipes"|"mealplans"="recipes"; private page=1; private term="";
   private filter=""; private thumbnail="";
   private list?:Page; private detail?:Detail; private menu?:Menu; private choices:Item[]=[]; private checks?:Check[];
@@ -94,6 +95,11 @@ class Management extends LitElement {
           <label><input name="standard" type="checkbox" .checked=${r.isStandard!==false}>${tr("Standardopskrift · brug i biblioteksuger","Standard recipe · include in library weeks")}</label>
           <label>${tr("Stjerner","Stars")}<select name="rating">${[0,1,2,3,4,5].map(i=>html`<option value=${i} ?selected=${(r.rating||0)===i}>${i||"–"}</option>`)}</select></label>
           <button>${tr("Gem valg","Save preferences")}</button></form>
+        <button type="button" @click=${()=>void this.run(async()=>{
+          const saved=await this.api<Detail>("GET","recipes/{id}",{id:r.id});
+          await this.avoidRecipe(saved.recipe.name!);
+          this.message=tr("Opskriften står nu under Husstand → Fravalg.","The recipe is now listed under Household → Suggestion exclusions.");
+        })}>${tr("Fravælg denne ret i forslag","Exclude this dish from suggestions")}</button>
       </fieldset>`:nothing}
       <form @submit=${(e:Event)=>{e.preventDefault();void this.run(save);}}>
       ${this.field(t.recipeName,r.name||"",v=>r.name=v,"text",true)}
@@ -125,6 +131,10 @@ class Management extends LitElement {
           const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*ratio));canvas.height=Math.max(1,Math.round(bitmap.height*ratio));
           canvas.getContext("2d")!.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
           await this.api("PUT","recipes/{id}/image",{id:r.id,params:{version:r.version},file:canvas.toDataURL("image/jpeg",.75).split(",")[1]});await this.open(r);});}}></label>
+        ${r.sourceSlug?html`<button type="button" @click=${()=>void this.run(async()=>{
+          await this.api("POST","recipes/{id}/image/from-source",{id:r.id,params:{version:r.version}});
+          await this.open(r);this.message=tr("Fotoet er hentet.","Photo updated.");
+        })}>${tr("Hent foto fra opskriftskilder","Fetch photo from recipe sources")}</button>`:nothing}
         ${["generate","remove"].map(action=>html`<button @click=${()=>void this.run(async()=>{
           if(action==="remove"&&!confirm(tr("Fjern billedet?","Remove photo?")))return;
           await this.api(action==="generate"?"POST":"DELETE",action==="generate"?"recipes/{id}/image/generate":"recipes/{id}/image",{id:r.id,params:{version:r.version}});await this.open(r);
@@ -192,8 +202,8 @@ class Management extends LitElement {
     </fieldset>${this.message||this.busy?html`<p role=${this.failed?"alert":"status"}>${this.busy?words(this.language).working:this.message}</p>`:nothing}`;
   }
 }
-if(!customElements.get("mealplanner-management-v19"))customElements.define("mealplanner-management-v19",Management);
-export function managementView(language:string,edit:boolean,call:Api) {
-  return html`<mealplanner-management-v19 .language=${language} .edit=${edit} .call=${call}></mealplanner-management-v19>`;
+if(!customElements.get("mealplanner-management-v20"))customElements.define("mealplanner-management-v20",Management);
+export function managementView(language:string,edit:boolean,call:Api,avoidRecipe:(name:string)=>Promise<void>) {
+  return html`<mealplanner-management-v20 .language=${language} .edit=${edit} .call=${call} .avoidRecipe=${avoidRecipe}></mealplanner-management-v20>`;
 }
 

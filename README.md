@@ -35,7 +35,13 @@ For an existing installation, run `mealplanner update` in the API container, upd
 
 For new AI recipes choose a locally signed-in Codex or Claude worker, a server-side provider key, or local generation with a provider fallback. A local MCP connection also lets an agent search recipes and publish a week from your chat. [Connect your agent](agents/README.md)
 
+### Fravalg i madforslag
+
+Under **Husstand → Fravalg** kan du skrive ét navn pr. linje og vælge **Gem husstand**. **Undgå ingredienser** og **Undgå opskrifter** filtrerer fremtidige forslag fra biblioteket og AI. Under **Brug ingredienser sjældnere** kan du angive ingredienser, som stadig gerne må indgå, når udvalget er lille. I biblioteket kan du åbne en opskrift og vælge **Fravælg denne ret i forslag**. Fjern navnet fra listen og gem for at tillade retten igen.
+
 ### Opskrifter med billeder
+
+På brede skærme vises ingredienser og fremgangsmåde side om side. Fotoet bruger den største brugbare billedvariant, op til 2560 pixels på den længste led. Når begge udbydere har en ret med samme navn, kan MealPlanner vælge den andens foto, hvis det har højere opløsning. Under **Husstand** kan du slå **Brug kun billeder fra opskriftens kilde** til. Indstillingen er som standard slået fra. Åbn en gemt opskrift i biblioteket og vælg **Hent foto fra opskriftskilder** for at erstatte dens foto med det valgte kildebillede.
 
 Åbn **Opskrifter og planer → Bibliotek**, beskriv retten, og vælg **Find og gem opskrift med billede**. MealPlanner gemmer ingredienser, fremgangsmåde, portioner, tid, næringsestimat, kilde og foto i din database. AI-genererede uger og udskiftning af en enkelt dag bruger også opskrifter med billeder. MealPlanner prøver først Food Hero og supplerer automatisk fra Make Better Food, hvis der mangler nye retter med brugbare fotos. Giv containeren adgang til begge hjemmesider. Åbn en ret for at se originalopskriften og billedets kilde. [Food Hero](https://foodhero.org/) · [Make Better Food](https://www.makebetterfood.com/recipes/entrees/) · [Vilkår for opskrifter og fotos fra Make Better Food](https://www.makebetterfood.com/about/license.html)
 

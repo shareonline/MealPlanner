@@ -20,7 +20,7 @@ internal sealed record PhotoSource(string Host, string Index)
     private static readonly Regex IndexLink = Pattern("""<h2\b[^>]*>\s*<a\b[^>]*\bhref=["']/recipes/([a-z0-9-]{1,196})/["']""");
     private static readonly Regex Title = Pattern("""<h1\b[^>]*\bitemprop=["']name["'][^>]*>(.*?)</h1>""");
     private static readonly Regex Steps = Pattern("""<li\b[^>]*\bclass=["'](ingredient|direction)\b[^"']*["'][^>]*>(.*?)</li>""");
-    private static readonly Regex ImageTag = Pattern("""<img\b(?=[^>]*\bitemprop=["']image["'])[^>]*\bsrc=["']([^"']+)["']""");
+    private static readonly Regex ImageTag = Pattern("""(?:<a\b[^>]*\bhref=["'](?<full>[^"']+)["'][^>]*>\s*)?<img\b(?=[^>]*\bitemprop=["']image["'])[^>]*\bsrc=["'](?<display>[^"']+)["']""");
     private static readonly Regex Tags = Pattern("<[^>]+>");
 
     internal bool Trusted(Uri uri) => uri.Scheme == "https" && (uri.Host == Host || uri.Host == "www." + Host)
@@ -45,8 +45,10 @@ internal sealed record PhotoSource(string Host, string Index)
         var steps = Steps.Matches(html).ToLookup(m => m.Groups[1].Value, m => Clean(m.Groups[2].Value));
         var ingredients = steps["ingredient"].Where(s => s.Length > 0).ToArray();
         var method = string.Join("\n", steps["direction"].Where(s => s.Length > 0));
-        var photo = WebUtility.HtmlDecode(ImageTag.Match(html).Groups[1].Value);
-        return name.Length > 0 && ingredients.Length > 0 && method.Length > 0 && photo.Length > 0
-            ? new(name, ingredients, method, [photo]) : null;
+        var image = ImageTag.Match(html);
+        var photos = new[] { image.Groups["full"].Value, image.Groups["display"].Value }
+            .Where(s => s.Length > 0).Select(s => WebUtility.HtmlDecode(s)).ToArray();
+        return name.Length > 0 && ingredients.Length > 0 && method.Length > 0 && photos.Length > 0
+            ? new(name, ingredients, method, photos) : null;
     }
 }

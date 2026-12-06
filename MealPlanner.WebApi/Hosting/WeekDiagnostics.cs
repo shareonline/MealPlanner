@@ -104,6 +104,7 @@ public sealed class WeekActivity(WeekDiagnostics journal)
             PlannerException {Target: "provider_config" or "provider_auth" or "provider_limit" or
                 "provider_rejected" or "provider_unavailable" or "provider_timeout"} e => e.Target,
             PlannerException {Target:"photo_source"} => "photos_missing",
+            PlannerException {Target:"household_exclusions"} => "household_exclusions",
             PlannerException {Target:"local_agent",Status:409} => "agent_busy",
             PlannerException {Target:"local_agent",Status:503} => "no_pickup",
             PlannerException {Target:"local_agent",Status:504} => "timeout",

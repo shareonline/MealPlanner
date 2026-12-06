@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace MealPlanner.Infrastructure.Recipes;
 
-public sealed record PhotoRecipe(string Slug, string Name, string[] Ingredients, string Method, byte[] Full, byte[] Thumbnail);
+public sealed record PhotoRecipe(string Slug, string Name, string[] Ingredients, string Method, byte[] Full, byte[] Thumbnail, string? ImageSourceSlug = null);
 
 public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, RecipeService recipes, PhotoRecipeCache shelf, ILogger<PhotoRecipeCatalog> log)
 {
@@ -28,30 +28,36 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
         foreach (var source in PhotoSource.All)
         {
             progress?.Invoke(source == PhotoSource.FoodHero ? "foodhero" : "makebetterfood", null);
-            string[] keys;
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(15));
-            try
-            {
-                keys = await cache.GetOrCreateAsync("recipe-index:" + source.Host, async entry => {
-                    entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(6);
-                    var uri = new Uri(source.Index);
-                    using var response = await FetchAsync(uri, uri.AbsolutePath, source, timeout.Token);
-                    if (response is null) throw Unavailable();
-                    var index = source.Keys(await response.Content.ReadAsStringAsync(timeout.Token));
-                    return index.Length == 0 ? throw Unavailable() : index;
-                }) ?? [];
-            }
-            catch (Exception ex) when (ex is System.Xml.XmlException or RegexMatchTimeoutException or PlannerException {Target:"photo_source"} ||
-                ex is OperationCanceledException && !ct.IsCancellationRequested)
-            {
-                log.LogInformation("Recipe index unavailable at {Host}, using cached candidates", source.Host);
-                keys = [];
-            }
-            ct.ThrowIfCancellationRequested();
+            var keys = await IndexAsync(source, ct);
             yield return keys.Concat(shelf.Slugs().Where(key => PhotoSource.ForKey(key) == source)).Distinct()
                 .Where(key => !taken.Contains(RecipeService.DishKey(RecipeCredit.DishSlug(key)))).ToArray();
         }
+    }
+
+    private async Task<string[]> IndexAsync(PhotoSource source, CancellationToken ct)
+    {
+        string[] keys;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            keys = await cache.GetOrCreateAsync("recipe-index:" + source.Host, async entry => {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(6);
+                var uri = new Uri(source.Index);
+                using var response = await FetchAsync(uri, uri.AbsolutePath, source, timeout.Token);
+                if (response is null) throw Unavailable();
+                var index = source.Keys(await response.Content.ReadAsStringAsync(timeout.Token));
+                return index.Length == 0 ? throw Unavailable() : index;
+            }) ?? [];
+        }
+        catch (Exception ex) when (ex is System.Xml.XmlException or RegexMatchTimeoutException or PlannerException {Target:"photo_source"} ||
+            ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            log.LogInformation("Recipe index unavailable at {Host}, using cached candidates", source.Host);
+            keys = [];
+        }
+        ct.ThrowIfCancellationRequested();
+        return keys;
     }
 
     public async Task<List<PhotoRecipe>> ForWeekAsync(PlannerSettings settings, int days, CancellationToken ct, Action<string,int?>? progress = null)
@@ -59,6 +65,7 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
         var groups = ProteinMix.Week(settings.ProteinWeights).Take(days).GroupBy(p => p)
             .Select(g => (Terms: Terms[Array.IndexOf(ProteinMix.Groups, g.Key)], Count: g.Count())).ToArray();
         var options = new List<PhotoRecipe>();
+        var filter = new SuggestionFilter(settings);
         var names = new HashSet<string>();
         var dishes = new HashSet<string>();
         var warm = shelf.Slugs().ToHashSet();
@@ -83,7 +90,8 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
                     foreach (var recipe in loaded.OfType<PhotoRecipe>())
                     {
                         var dish = RecipeService.DishKey(RecipeCredit.DishSlug(recipe.Slug));
-                        if (dishes.Contains(dish) || !names.Add(RecipeService.DishKey(recipe.Name))) continue;
+                        if (!filter.Allows(recipe.Name, recipe.Slug, recipe.Ingredients) ||
+                            dishes.Contains(dish) || !names.Add(RecipeService.DishKey(recipe.Name))) continue;
                         dishes.Add(dish);
                         options.Add(recipe);
                     }
@@ -103,7 +111,46 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
             if (options.Count >= days && groups.All(g => options.Count(r => Matches(r.Slug, g.Terms)) >= g.Count)) break;
         }
         if (options.Count < days) throw Unavailable();
+        await SelectPhotosAsync(options, settings.SameSourcePhotosOnly, ct);
         return options;
+    }
+
+    public async Task SelectPhotosAsync(List<PhotoRecipe> options, bool sameSourceOnly, CancellationToken ct)
+    {
+        if (sameSourceOnly || options.Count == 0) return;
+        // An optional photo lookup must not prevent a verified recipe from reaching the planner.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(6));
+        try
+        {
+            foreach (var donor in PhotoSource.All)
+            {
+                var candidates = options.Select((recipe, index) => (recipe, index))
+                    .Where(x => PhotoSource.ForKey(x.recipe.Slug) != donor).ToArray();
+                if (candidates.Length == 0) continue;
+                var keys = (await IndexAsync(donor, budget.Token)).Concat(shelf.Slugs().Where(k => PhotoSource.ForKey(k) == donor))
+                    .Distinct().ToLookup(k => RecipeService.DishKey(RecipeCredit.DishSlug(k)));
+                foreach (var (original, index) in candidates)
+                {
+                    var title = RecipeService.DishKey(original.Name);
+                    foreach (var key in keys[title])
+                    {
+                        var alternate = await CandidateAsync(key, budget.Token, ct);
+                        if (alternate != null && RecipeService.DishKey(alternate.Name) == title &&
+                            Resolution(alternate.Full) > Resolution(options[index].Full))
+                            options[index] = original with { Full = alternate.Full, Thumbnail = alternate.Thumbnail, ImageSourceSlug = key };
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+    }
+
+    private static long Resolution(byte[] webp)
+    {
+        using var data = SkiaSharp.SKData.CreateCopy(webp);
+        using var codec = SkiaSharp.SKCodec.Create(data);
+        return codec is null ? 0 : (long)codec.Info.Width * codec.Info.Height;
     }
 
     private async Task<PhotoRecipe?> CandidateAsync(string slug, CancellationToken budget, CancellationToken caller)
@@ -131,21 +178,29 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
             if (content is not null)
             {
                 var directory = source == PhotoSource.FoodHero ? "/sites/foodhero-prod/files/" : uri.AbsolutePath;
-                foreach (var url in content.Images.Take(3))
+                PhotoRecipe? best = null;
+                long bestPixels = 0;
+                foreach (var url in content.Images.Distinct().Take(5))
                 {
                     if (!Uri.TryCreate(uri, url, out var image) || !source.Trusted(image) ||
                         !image.AbsolutePath.StartsWith(directory, StringComparison.Ordinal) || image.AbsolutePath == uri.AbsolutePath) continue;
-                    using var response = await FetchAsync(image, image.AbsolutePath, source, ct, imageDirectory: directory);
-                    if (response is null) continue;
                     try
                     {
+                        using var response = await FetchAsync(image, image.AbsolutePath, source, ct, imageDirectory: directory);
+                        if (response is null) continue;
                         using var stream = await response.Content.ReadAsStreamAsync(ct);
                         var prepared = await RecipeImageService.PrepareAsync(stream, 160, ct);
-                        var recipe = new PhotoRecipe(slug, content.Name, content.Ingredients, content.Method, prepared.Full, prepared.Thumbnail);
-                        shelf.Put(recipe);
-                        return recipe;
+                        var pixels = Resolution(prepared.Full);
+                        if (pixels <= bestPixels) continue;
+                        bestPixels = pixels;
+                        best = new(slug, content.Name, content.Ingredients, content.Method, prepared.Full, prepared.Thumbnail);
                     }
-                    catch (PlannerException ex) when (ex.Status is 400 or 413 or 415 or 422) { }
+                    catch (PlannerException ex) when (ex.Status is 400 or 413 or 415 or 422 || ex.Target == "photo_source") { }
+                }
+                if (best != null)
+                {
+                    shelf.Put(best);
+                    return best;
                 }
             }
         }

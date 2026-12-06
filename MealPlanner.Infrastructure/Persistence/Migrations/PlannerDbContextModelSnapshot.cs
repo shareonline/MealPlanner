@@ -17,7 +17,7 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261206113522_RecipeAdaptationNotes";
+    public override string LastMigrationId => "20261206142158_RecipePhotoSource";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -218,8 +218,20 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Id")
                     .HasColumnType("integer");
 
+                b.PrimitiveCollection<string[]>("AvoidedIngredients")
+                    .IsRequired()
+                    .HasColumnType("text[]");
+
+                b.PrimitiveCollection<string[]>("AvoidedRecipes")
+                    .IsRequired()
+                    .HasColumnType("text[]");
+
                 b.Property<int>("Days")
                     .HasColumnType("integer");
+
+                b.PrimitiveCollection<string[]>("LessOftenIngredients")
+                    .IsRequired()
+                    .HasColumnType("text[]");
 
                 b.Property<int>("MaxCalories")
                     .HasColumnType("integer");
@@ -250,6 +262,9 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("RyeBreadDays")
                     .HasColumnType("integer");
+
+                b.Property<bool>("SameSourcePhotosOnly")
+                    .HasColumnType("boolean");
 
                 b.Property<bool>("ScheduleEnabled")
                     .HasColumnType("boolean");
@@ -288,7 +303,10 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
                     new
                     {
                         Id = 1,
+                        AvoidedIngredients = new string[0],
+                        AvoidedRecipes = new string[0],
                         Days = 6,
+                        LessOftenIngredients = new string[0],
                         MaxCalories = 600,
                         MaxProtein = 50,
                         MinCalories = 450,
@@ -297,6 +315,7 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
                         PreferredIngredients = new string[0],
                         ProteinWeights = new[] { 30, 20, 20, 15, 15 },
                         RyeBreadDays = 1,
+                        SameSourcePhotosOnly = false,
                         ScheduleEnabled = false,
                         Servings = 2,
                         TimeZoneId = "Europe/Copenhagen",
@@ -353,6 +372,9 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
                 b.Property<byte[]>("Full")
                     .IsRequired()
                     .HasColumnType("bytea");
+
+                b.Property<string>("SourceSlug")
+                    .HasColumnType("text");
 
                 b.Property<byte[]>("Thumbnail")
                     .IsRequired()

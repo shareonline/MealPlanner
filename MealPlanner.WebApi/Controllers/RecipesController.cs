@@ -45,8 +45,10 @@ public sealed class RecipesController(RecipeService recipes, AiKitchen ai, Setti
     [HttpPost("suggest"), Authorize(Policy = "Edit")]
     public async Task<RecipeInput> Suggest(RecipePrompt prompt, CancellationToken ct)
     {
-        var result = await ai.SuggestRecipeAsync(prompt.Description + await recipes.ExclusionPromptAsync(ct), await settings.ReadAsync(ct), ct);
+        var household = await settings.ReadAsync(ct);
+        var result = await ai.SuggestRecipeAsync(prompt.Description + await recipes.ExclusionPromptAsync(ct), household, ct);
         if (!TryValidateModel(result)) throw new PlannerException(502, "The generated recipe failed validation.");
+        new SuggestionFilter(household).Check(result);
         await recipes.EnsureNewAsync([result], ct);
         return result;
     }
@@ -57,24 +59,31 @@ public sealed class RecipesController(RecipeService recipes, AiKitchen ai, Setti
     {
         var household = await settings.ReadAsync(ct);
         var exclusions = await recipes.ExclusionPromptAsync(ct);
+        var filter = new SuggestionFilter(household);
         await foreach (var keys in catalog.AvailableSourcesAsync(ct))
         {
-            var available = keys.ToList();
+            var available = keys.Where(key => filter.Allows(RecipeCredit.DishSlug(key), key, [])).ToList();
             for (var attempt = 0; attempt < 2 && available.Count > 0; attempt++)
             {
                 string slug;
-                try { slug = await ai.FindRecipeSourceAsync(prompt.Description, available.ToArray(), ct); }
+                try { slug = await ai.FindRecipeSourceAsync(prompt.Description + SuggestionFilter.Instructions(household), available.ToArray(), ct); }
                 catch (PlannerException ex) when (ex.Status == 422) { break; }
                 available.Remove(slug);
                 PhotoRecipe? source;
                 try { source = await catalog.ReadAsync(slug, ct); }
                 catch (PlannerException ex) when (ex.Target == "photo_source") { continue; }
-                if (source is null) continue;
+                if (source is null || !filter.Allows(source.Name, source.Slug, source.Ingredients)) continue;
                 var result = await ai.SuggestRecipeAsync(prompt.Description + exclusions + PhotoRecipeCatalog.Instructions([source]), household, ct);
                 if (!TryValidateModel(result)) throw new PlannerException(502, "AI returnerede en ufuldstændig opskrift.");
                 if (result.AdaptationNotes is null)
                     throw new PlannerException(502, "AI-svaret mangler oplysninger om tilpasninger fra originalopskriften.");
-                try { return await library.SaveAsync(result, [source], ct); }
+                try
+                {
+                    filter.Check(result);
+                    List<PhotoRecipe> selected = [source];
+                    await catalog.SelectPhotosAsync(selected, household.SameSourcePhotosOnly, ct);
+                    return await library.SaveAsync(result, selected, ct);
+                }
                 catch (PlannerException ex) when (ex.Status is 409 or 422) { }
             }
         }

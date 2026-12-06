@@ -2,7 +2,7 @@ using MealPlanner.Domain;
 
 namespace MealPlanner.Application;
 
-public sealed record DayChoices(DateOnly Date, RecipeCard[] Recipes);
+public sealed record DayChoices(DateOnly Date, RecipeCard[] Recipes, Guid[]? LessOftenRecipeIds = null);
 
 public static class DinnerPlanner
 {
@@ -14,14 +14,19 @@ public static class DinnerPlanner
         ILookup<Guid, string> ingredients, IReadOnlyDictionary<DateOnly, Guid>? excluded = null)
     {
         int interval = request.ReuseLeftovers ? 2 : 1;
+        var filter = new SuggestionFilter(settings);
+        var eligible = catalog.Where(r => filter.Allows(r.Name, r.SourceSlug, ingredients[r.Id])).ToArray();
+        var lessOften = eligible.Where(r => filter.LessOften(ingredients[r.Id])).Select(r => r.Id).ToHashSet();
         var slots = new List<CookingDay>();
         for (int offset = 0; offset < days; offset += interval)
         {
             var date = start.AddDays(offset);
             int minutes = date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? settings.WeekendMinutes : settings.WeekdayMinutes;
             int portions = servings * Math.Min(interval, days - offset);
-            var options = catalog.Where(r => (excluded is null || r.Id != excluded.GetValueOrDefault(date)) && r.TotalMinutes <= minutes &&
+            var options = eligible.Where(r => (excluded is null || r.Id != excluded.GetValueOrDefault(date)) && r.TotalMinutes <= minutes &&
                 (!request.BudgetDkk.HasValue || r.EstimatedCostDkkPerServing.HasValue)).ToArray();
+            if (options.Length == 0 && eligible.Length < catalog.Count)
+                throw new PlannerException(422, $"Ingen ret opfylder husstandens fravalg og øvrige krav den {date:yyyy-MM-dd}.", "household_exclusions");
             if (options.Length == 0) throw new PlannerException(422, $"No recipe meets the nutrition, time and price requirements on {date:yyyy-MM-dd}.");
             slots.Add(new(date, portions, options, options.Min(r => r.EstimatedCostDkkPerServing ?? 0) * portions));
         }
@@ -31,6 +36,7 @@ public static class DinnerPlanner
 
         var choices = new List<DayChoices>();
         var recent = new Dictionary<Guid, DateOnly>(history);
+        var lastLessOften = history.Where(entry => lessOften.Contains(entry.Key)).Select(entry => (DateOnly?)entry.Value).Max();
         var selectedIngredients = new HashSet<string>();
         var preferred = settings.PreferredIngredients.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var counts = new int[ProteinMix.Groups.Length];
@@ -41,8 +47,10 @@ public static class DinnerPlanner
             if ((slot.Date.DayNumber - start.DayNumber) % 7 < interval) ryeDays = 0;
             var options = slot.Options.Where(r => allowance == null ||
                     r.EstimatedCostDkkPerServing * slot.Portions <= slot.Cheapest + allowance)
-                .OrderByDescending(r => ProteinMix.Priority(groups[r.Id], settings.ProteinWeights, counts, choices.Count))
+                .OrderBy(r => lessOften.Contains(r.Id) && lastLessOften.HasValue && slot.Date.DayNumber - lastLessOften.Value.DayNumber < 7)
+                .ThenByDescending(r => ProteinMix.Priority(groups[r.Id], settings.ProteinWeights, counts, choices.Count))
                 .ThenBy(r => recent.GetValueOrDefault(r.Id) >= start)
+                .ThenBy(r => lessOften.Contains(r.Id))
                 .ThenByDescending(r => IsRyeBread(r) == (ryeDays < settings.RyeBreadDays))
                 .ThenByDescending(r => request.PreferSeasonal && r.SeasonMonths.Contains(slot.Date.Month))
                 .ThenByDescending(r => ingredients[r.Id].Count(preferred.Contains))
@@ -50,11 +58,12 @@ public static class DinnerPlanner
                 .ThenBy(r => recent.GetValueOrDefault(r.Id)).ThenByDescending(r => r.Favorite)
                 .ThenByDescending(r => r.Rating).ThenBy(r => r.Id).Take(30).ToArray();
             var first = options[0];
+            if (lessOften.Contains(first.Id)) lastLessOften = slot.Date;
             counts[groups[first.Id]]++;
             recent[first.Id] = slot.Date;
             selectedIngredients.UnionWith(ingredients[first.Id]);
             if (IsRyeBread(first)) ryeDays += slot.Portions / servings;
-            choices.Add(new(slot.Date, options));
+            choices.Add(new(slot.Date, options, options.Where(r => lessOften.Contains(r.Id)).Select(r => r.Id).ToArray()));
         }
         return choices;
     }

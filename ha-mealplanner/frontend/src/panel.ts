@@ -16,7 +16,8 @@ class MealPlannerPanel extends LitElement {
     :host { display: block; height: 100%; overflow: auto; color: var(--primary-text-color); }
     header { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 16px;
       background: var(--app-header-background-color); color: var(--app-header-text-color); font-size: 20px; }
-    main { display: grid; gap: 16px; max-width: 900px; margin: auto; padding: 16px; }
+    main {box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);gap:24px;
+      width:100%;max-width:2100px;margin:auto;padding:clamp(10px,2.1%,42px)}
     select {margin-inline-start:auto;color:inherit;background:var(--card-background-color);border:1px solid var(--divider-color);
       border-radius:8px;font:inherit;font-size:.85rem;padding:6px}
   `;

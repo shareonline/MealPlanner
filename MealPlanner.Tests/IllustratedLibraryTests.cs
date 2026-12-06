@@ -39,6 +39,7 @@ public sealed class IllustratedLibraryTests(ApiFixture api) : IClassFixture<ApiF
         var saved = (await (await pending).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>(ct))!["recipe"]!;
         Assert.False((bool)saved["isStandard"]!);
         Assert.Equal("chicken-stew-1",(string?)saved["sourceSlug"]);
+        Assert.Equal((string?)saved["sourceCredit"]!["url"], (string?)saved["imageCredit"]!["url"]);
         Assert.Equal(draft.adaptationNotes,(string?)saved["adaptationNotes"]);
         Assert.Equal("image/webp",(await api.Reader.GetAsync((string)saved["imageUrl"]!,ct)).Content.Headers.ContentType?.MediaType);
         var feedback=$"/api/recipes/{saved["id"]}/feedback?version={saved["version"]}";
@@ -76,6 +77,9 @@ public sealed class IllustratedLibraryTests(ApiFixture api) : IClassFixture<ApiF
         response = await api.Admin.PutAsJsonAsync($"{resource}?version={updated["version"]}", edit, ct);
         updated = (await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>(ct))!["recipe"]!;
         Assert.Null(updated["adaptationNotes"]);
+        var refresh = $"{resource}/image/from-source?version={updated["version"]}";
+        (await api.Admin.PostAsync(refresh, null, ct)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await api.Admin.PostAsync(refresh, null, ct)).StatusCode);
         var first = await api.Reader.GetFromJsonAsync<JsonObject>($"{resource}?revision=1", ct);
         Assert.Equal(draft.adaptationNotes, (string?)first!["recipe"]!["adaptationNotes"]);
     }

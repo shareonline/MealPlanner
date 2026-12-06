@@ -84,7 +84,7 @@ class MealPlannerWorkspace extends LitElement {
   private tr = (da:string,en:string) => this.hass.language === "en" ? en : da;
 
   static styles = css`
-    :host {display:block;color:var(--primary-text-color);font:inherit}
+    :host {display:block;container-type:inline-size;color:var(--primary-text-color);font:inherit}
     * {box-sizing:border-box}
     :host {--accent:light-dark(#405d32,#c5dfb1);--on-accent:light-dark(#fff,#203019);
       --paper:var(--card-background-color,Canvas);--line:var(--divider-color,#8886);color-scheme:light}
@@ -117,6 +117,10 @@ class MealPlannerWorkspace extends LitElement {
     .detail-form input:not([type=checkbox]),.detail-form textarea,.member-form input,.member-form select {width:100%;max-width:100%}
     .detail-form textarea {font:inherit;color:inherit;background:var(--paper);min-height:64px}
     .detail-form p,.detail-form button {grid-column:1/-1}
+    .suggestion-lists {grid-column:1/-1;min-width:0;display:grid;gap:8px}
+    .photo-policy {display:flex;align-items:flex-start;gap:10px;grid-column:1/-1}
+    .photo-policy input {width:20px;min-height:20px;flex-shrink:0}
+    .photo-policy small {display:block;color:var(--secondary-text-color);line-height:1.5}
     .ai-settings fieldset {border:0;padding:0;margin:0;width:100%;min-width:0}
     .ai-settings .detail-form {grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
     .ai-settings .detail-form select {width:100%}
@@ -135,7 +139,20 @@ class MealPlannerWorkspace extends LitElement {
     .results button {width:100%;text-align:start}
     ol li {display:list-item;padding-inline-start:4px}
     a {color:var(--accent)}
-    @media(max-width:440px) {.tools button {flex:1 1 0;flex-direction:column;gap:2px} .generate {align-items:stretch;flex-direction:column}}
+    .workspace {display:grid;grid-template-columns:minmax(0,1fr);align-items:start}
+    .workspace>* {min-width:0}
+    @container (max-width:560px) {
+      .generate {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+      .generate label {grid-column:1/-1}.generate button {padding-inline:6px}
+      .tools {display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}
+      .tools button {min-height:44px;justify-content:start;text-align:start}
+    }
+    @container (min-width:1160px) {
+      .workspace.overview {grid-template-columns:clamp(250px,17%,330px) minmax(0,1fr);gap:clamp(18px,2cqi,38px)}
+      .overview .generate,.overview .tools {display:grid;grid-template-columns:minmax(0,1fr)}
+      .overview .controls {padding:16px}.overview .tools button {justify-content:start;padding-inline:12px}
+      .overview .generate {padding-bottom:16px}.overview nav {width:100%;justify-content:space-between}
+    }
     .actions {gap:10px} select {max-width:100%} section {display:block;margin-top:14px}
     p {margin:10px 0} label {display:grid;gap:4px} form {align-items:end} input {width:5em;box-sizing:border-box}
     ul {padding:0;list-style:none} li {display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--divider-color)}
@@ -583,7 +600,7 @@ class MealPlannerWorkspace extends LitElement {
       [this.entity]:{state:String(data.meals.length),attributes:data}}}) : this.hass;
     const t = this.t, admin = !!this.hass.user?.is_admin, plan=admin || this.rights.plan, edit=admin || this.rights.edit;
     const copyMeals=plan && !!this.week?.start_date && this.start<this.week.start_date;
-    return html`${this.navigation()}
+    return html`<div class="workspace ${!this.section && !this.diagnosticsOpen ? "overview" : ""}"><div>${this.navigation()}
       ${this.start ? html`<div class="controls">
         ${plan && data ? html`<div class="generate"><label>${t.source}<select .value=${this.source} ?disabled=${this.busy}
           @change=${(e:Event) => this.setSource((e.target as HTMLSelectElement).value)}>
@@ -615,16 +632,21 @@ class MealPlannerWorkspace extends LitElement {
       ${this.section==="household" && this.household ? householdForm(this.household,this.tr,this.hass.language,b=>this.configure("household",b)) : nothing}
       ${this.section==="members" && this.membership ? usersForm(this.membership,this.tr,m=>this.member("save",m),m=>this.member("revoke",m),m=>this.member("issue",m)) : nothing}
       ${this.section==="members" && this.personalKey ? html`<p class="secret">${this.tr("Kopiér nøglen nu","Copy the key now")} · <code>${this.personalKey}</code></p>` : nothing}
-      ${this.section==="manage" ? managementView(this.hass.language,edit,b=>this.api("manage",b)) : nothing}
+        ${this.section==="manage" ? managementView(this.hass.language,edit,b=>this.api("manage",b),async name=>{
+          const settings=await this.api<Household>("household");
+          if (!settings.avoidedRecipes) throw Error(this.t.update_api);
+          if (!settings.avoidedRecipes.some(n=>n.toLowerCase()===name.toLowerCase()))
+            await this.api("household",{...settings,avoidedRecipes:[...settings.avoidedRecipes,name]});
+        }) : nothing}
       ${this.section === "ingredients" && this.items ? html`<section>${this.items.length ? this.ingredientList(this.items) : t.noIngredients}</section>` : nothing}
       ${this.section === "search" ? this.search() : nothing}
       ${this.section === "settings" ? this.preferences() : nothing}
       ${this.section==="connection" && this.connection ? nothing : this.feedback()}
       ${this.selectedStart && !data && !this.busy ? html`<button @click=${()=>this.selectWeek(this.start)}>${t.retry}</button>`:nothing}</div>` : nothing}
-      ${!this.selectedStart || data ? staticHtml`<${calendarTag}
+      </div>${!this.selectedStart || data ? staticHtml`<${calendarTag}
         @edit-day=${this.openDay} @copy-meal=${this.chooseCopyDate} .cardConfig=${guard([this.entity,this.heading,plan,copyMeals], () => ({entity:this.entity,title:this.heading,calendar:true,edit_days:plan,copy_meals:copyMeals}))}
         .hass=${home}></${calendarTag}>` : nothing}
-      ${this.day && data ? this.dayMenu(data) : nothing}${this.copyMenu()}`;
+      </div>${this.day && data ? this.dayMenu(data) : nothing}${this.copyMenu()}`;
   }
 }
 

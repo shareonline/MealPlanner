@@ -24,9 +24,10 @@ public sealed class AiKitchen(HttpClient http, AiOptions options, HttpClient? cl
 
     public async Task<Guid[]> SelectAsync(List<DayChoices> days, PlannerSettings settings, CancellationToken ct)
     {
-        var menu = days.Select(d => new { d.Date, choices = d.Recipes.Select(r => new { r.Id, r.Name, r.Tags, r.Favorite, r.Rating }) });
+        var menu = days.Select(d => new { d.Date, choices = d.Recipes.Select(r => new { r.Id, r.Name, r.Tags, r.Favorite, r.Rating,
+            lessOften = d.LessOftenRecipeIds?.Contains(r.Id) == true }) });
         var result = await ChatAsync<Selection>(
-            "Choose one recipe ID from each day's choices, in order. Prefer variety and honor household preferences. Choices are ranked by seasonality, household feedback and ingredient reuse. Return JSON with an ids array.",
+            "Choose one recipe ID from each day's choices, in order. Prefer variety and honor household preferences. Choose recipes marked lessOften sparingly when alternatives exist. Choices are ranked by household preferences. Return JSON with an ids array.",
             new { settings.Preferences, settings.PreferredIngredients, settings.RyeBreadDays, proteinPercentages = ProteinMix.Groups.Zip(settings.ProteinWeights, (group, percent) => new { group, percent }), menu }, ct);
         if (result.Ids is null || result.Ids.Length != days.Count || days.Where((d, i) => d.Recipes.All(r => r.Id != result.Ids[i])).Any())
             throw InvalidResponse();
@@ -36,7 +37,7 @@ public sealed class AiKitchen(HttpClient http, AiOptions options, HttpClient? cl
     public Task<RecipeInput> SuggestRecipeAsync(string description, PlannerSettings settings, CancellationToken ct) =>
         ChatAsync<RecipeInput>(
             "Create one practical recipe. Return only a JSON object with name, description, baseServings, preparationMinutes, cookingMinutes, difficulty (Easy, Medium, Advanced), nutritionPerServing (calories, proteinGrams, carbohydrateGrams, fatGrams), tags (strings), ingredients (name, quantity, unit, optional note), steps (strings). If a source recipe was supplied, copy its exact sourceSlug into the result. Quantities cover baseServings. Units are Gram, Kilogram, Millilitre, Litre, Piece, Teaspoon, Tablespoon, Pinch or ToTaste. Only ToTaste uses null quantity. Nutrients are estimates per portion.",
-            new { description, defaultLanguage = "Danish unless the request asks for another language", settings.Servings, settings.MinCalories, settings.MaxCalories, settings.MinProtein, settings.MaxProtein, settings.Preferences, settings.PreferredIngredients }, ct);
+            new { description, suggestionPreferences = SuggestionFilter.Instructions(settings), defaultLanguage = "Danish unless the request asks for another language", settings.Servings, settings.MinCalories, settings.MaxCalories, settings.MinProtein, settings.MaxProtein, settings.Preferences, settings.PreferredIngredients }, ct);
 
     public Task<WeekRecipes> SuggestWeekAsync(string prompt, CancellationToken ct) =>
         ChatAsync<WeekRecipes>(prompt, new { task = "Generate the requested dinners" }, ct);

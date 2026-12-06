@@ -4,12 +4,48 @@ using System.Text.Json.Nodes;
 using MealPlanner.Infrastructure.Recipes;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
+using SkiaSharp;
 using Xunit;
 
 namespace MealPlanner.Tests;
 
 public sealed class PhotoCacheTests
 {
+    [Fact]
+    public async Task HighestResolutionPhotoRetainsRecipeIdentityAndHonorsSourceSwitch()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var bitmap = new SKBitmap(1100, 800);
+        bitmap.Erase(SKColors.Red);
+        using var high = bitmap.Encode(SKEncodedImageFormat.Webp, 90);
+        using var handler = new PhotoCatalogueFixture { Intercept = uri => uri.AbsolutePath switch {
+            "/recipes/chicken-stew-3/" when uri.Host.Contains("makebetterfood") => new(HttpStatusCode.OK) {
+                Content = new StringContent("""
+                <h1 itemprop="name">Chicken Stew 3</h1>
+                <a href="/recipes/chicken-stew-3/large.webp"><img src="/recipes/chicken-stew-3/thumb.webp" itemprop="image"></a>
+                <li class="ingredient">beans</li><li class="ingredient">onions</li><li class="direction">Bake.</li>
+                """) },
+            "/recipes/chicken-stew-3/large.webp" => new(HttpStatusCode.OK) { Content = new ByteArrayContent(high.ToArray()) },
+            _ => null
+        }};
+        using var http = new HttpClient(handler);
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        using var shelf = new PhotoRecipeCache(null, NullLogger<PhotoRecipeCache>.Instance);
+        var catalog = new PhotoRecipeCatalog(http, memory, null!, shelf, NullLogger<PhotoRecipeCatalog>.Instance);
+        var original = (await catalog.ReadAsync("chicken-stew-3", ct))!;
+        List<PhotoRecipe> options = [original];
+        await catalog.SelectPhotosAsync(options, false, ct);
+        Assert.Equal("mbf_chicken-stew-3", options[0].ImageSourceSlug);
+        Assert.Equal(original.Slug, options[0].Slug);
+        Assert.Equal(original.Method, options[0].Method);
+        using var full = SKBitmap.Decode(options[0].Full);
+        Assert.Equal(1100, full.Width);
+        options = [(await catalog.ReadAsync(original.Slug, ct))!];
+        await catalog.SelectPhotosAsync(options, true, ct);
+        Assert.Null(options[0].ImageSourceSlug);
+        Assert.Equal(original.Full, options[0].Full);
+    }
+
     [Fact]
     public async Task RedirectRetryAndDiskCacheSurviveAnOfflineRestart()
     {
@@ -75,6 +111,9 @@ public sealed class PhotoFallbackTests
         var ct = TestContext.Current.CancellationToken;
         await using var api = new ApiFixture();
         await api.InitializeAsync();
+        var household = await api.Admin.GetFromJsonAsync<JsonObject>("/api/settings", ct);
+        household!["sameSourcePhotosOnly"] = true;
+        (await api.Admin.PutAsJsonAsync($"/api/settings?version={household["version"]}", household, ct)).EnsureSuccessStatusCode();
         int reserveRequests = 0;
         api.Sources.Intercept = uri => {
             if (uri.Host == "www.makebetterfood.com") Interlocked.Increment(ref reserveRequests);

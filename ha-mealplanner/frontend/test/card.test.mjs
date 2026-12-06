@@ -110,6 +110,32 @@ test("tablet grid, error recovery, empty week and unavailable states",async () =
   } finally {failRecipe = false; await page.close();}
 });
 
+test("calendar and recipe adapt from a phone to landscape tablet and large desktop",async () => {
+  const page = await setup(320);
+  try {
+    await page.evaluate(() => {
+      const panel = document.createElement(window.panelName);
+      document.querySelector("mealplanner-week-card").replaceWith(panel);
+      panel.hass = {...window.home,user:{is_admin:true}};
+    });
+    for (const [width,height] of [[320,740],[1024,768],[1920,1080]]) {
+      await page.setViewportSize({width,height});
+      const hero = await page.locator(".hero").boundingBox(), week = await page.getByRole("table").boundingBox();
+      if (width>=1024) assert.ok(week.x >= hero.x+hero.width-1);
+      else assert.ok(week.y >= hero.y+hero.height-1);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await page.getByRole("button",{name:/Vis opskrift/}).click();
+      await page.getByRole("dialog").getByText("Cook and serve.").waitFor();
+      const sections=page.locator(".recipe-columns section");
+      const list=await sections.first().boundingBox(), method=await sections.last().boundingBox();
+      if(width>=1024) assert.ok(method.x >= list.x+list.width-1);
+      else assert.ok(method.y >= list.y+list.height-1);
+      assert.equal(await page.getByRole("dialog").evaluate(d=>d.scrollWidth<=d.clientWidth+1),true);
+      await page.keyboard.press("Escape");
+    }
+  } finally {await page.close();}
+});
+
 test("graphical editor emits dashboard config and picks a renamed week sensor",async () => {
   const page = await setup(650);
   try {
@@ -469,11 +495,13 @@ test("household settings, member roles and recipe creation use the management AP
       const panel = document.createElement(window.panelName);
       document.querySelector("mealplanner-week-card").replaceWith(panel);
       const household={version:"v1",timeZoneId:"Europe/Copenhagen",weekStartsOn:"Monday",servings:2,days:7,weekdayMinutes:30,
-        weekendMinutes:60,minCalories:400,maxCalories:700,minProtein:30,maxProtein:55,ryeBreadDays:1,preferences:"",preferredIngredients:[]};
+        weekendMinutes:60,minCalories:400,maxCalories:700,minProtein:30,maxProtein:55,ryeBreadDays:1,preferences:"",preferredIngredients:[],
+        avoidedIngredients:[],lessOftenIngredients:[],avoidedRecipes:[],sameSourcePhotosOnly:false};
       const membership={users:[{id:"1",name:"Anna"}],grants:[]};
       const illustrated={recipe:{id:"found",version:"v1",name:"Bønnegryde",description:"",baseServings:2,preparationMinutes:10,
         cookingMinutes:15,difficulty:"Easy",nutritionPerServing:{calories:500},tags:[],seasonMonths:[],favorite:false,isStandard:false,
-        imageUrl:"/api/recipes/found/image",sourceSlug:"mbf_bean-stew",sourceCredit:{name:"Make Better Food · Kevin Conroy",url:"https://www.makebetterfood.com/recipes/bean-stew/",license:"CC BY-NC-SA 3.0",licenseUrl:"https://creativecommons.org/licenses/by-nc-sa/3.0/"}},ingredients:[],steps:[]};
+          imageUrl:"/api/recipes/found/image",sourceSlug:"mbf_bean-stew",imageCredit:{name:"Food Hero",url:"https://foodhero.org/recipes/bean-stew"},
+          sourceCredit:{name:"Make Better Food · Kevin Conroy",url:"https://www.makebetterfood.com/recipes/bean-stew/",license:"CC BY-NC-SA 3.0",licenseUrl:"https://creativecommons.org/licenses/by-nc-sa/3.0/"}},ingredients:[],steps:[]};
       window.writes=[];
       panel.hass={...window.home,user:{is_admin:true},fetchWithAuth:async(path,opts)=>{
         const action=new URL(path,location.href).pathname.split("/").pop();
@@ -484,6 +512,7 @@ test("household settings, member roles and recipe creation use the management AP
           if(body)membership.grants=[body];return Response.json(membership);
         }
         if(action==="manage" && body.resource==="recipes/discover")return Response.json(illustrated);
+        if(action==="manage" && body.resource==="recipes/{id}" && body.method==="GET")return Response.json(illustrated);
         if(action==="manage" && body.resource==="recipes/{id}/image")return Response.json({thumbnail:"UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAwAAUAmJYwCdAIigAD+8U2tcXNkRRYYTA7AAAA="});
         if(action==="manage" && body.resource==="recipes/{id}/feedback"){
           Object.assign(illustrated.recipe,body.body);return Response.json(illustrated);
@@ -495,6 +524,12 @@ test("household settings, member roles and recipe creation use the management AP
     });
     await page.getByRole("button",{name:"Husstand",exact:true}).click();
     await page.getByLabel("Antal portioner").fill("4");
+    const sameSource = page.getByLabel(/Brug kun billeder fra opskriftens kilde/);
+    assert.equal(await sameSource.isChecked(),false);
+    await sameSource.check();
+    await page.getByLabel("Undgå ingredienser").fill("Koriander\nBladselleri");
+    await page.getByLabel("Brug ingredienser sjældnere").fill("Pasta");
+    await page.getByLabel("Undgå opskrifter").fill("Risengrød");
     await page.getByRole("button",{name:"Gem husstand"}).click();
     await page.getByText("Indstillingerne er gemt.").waitFor();
     await page.getByRole("button",{name:"Brugeradgang",exact:true}).click();
@@ -511,7 +546,10 @@ test("household settings, member roles and recipe creation use the management AP
     await page.getByRole("button",{name:/Tilbage til listen/}).click();
     await page.getByLabel("Ønske til en ny AI-opskrift").fill("En gryde med bønner");
     await page.getByRole("button",{name:"Find og gem opskrift med billede"}).click();
+    await page.getByRole("button",{name:"Fravælg denne ret i forslag"}).click();
+    await page.getByText("Opskriften står nu under Husstand → Fravalg.").waitFor();
     assert.equal(await page.getByRole("link",{name:/fra Make Better Food/}).getAttribute("href"),"https://www.makebetterfood.com/recipes/bean-stew/");
+    assert.equal(await page.getByRole("link",{name:"Foto fra Food Hero"}).getAttribute("href"),"https://foodhero.org/recipes/bean-stew");
     assert.equal(await page.getByRole("link",{name:"CC BY-NC-SA 3.0"}).getAttribute("href"),"https://creativecommons.org/licenses/by-nc-sa/3.0/");
     assert.equal(await page.getByRole("img",{name:"Bønnegryde"}).evaluate(async img=>{await img.decode();return img.naturalWidth;}),16);
     assert.equal(await page.getByLabel(/Standardopskrift ·/).isChecked(),false);
@@ -524,6 +562,11 @@ test("household settings, member roles and recipe creation use the management AP
     assert.deepEqual(writes.find(w=>w.body.resource==="recipes/{id}/feedback").body.body,{favorite:true,isStandard:false,rating:null});
     assert(writes.some(w=>w.body.params?.favorite==="true"));
     assert.equal(writes.find(w=>w.action==="household").body.servings,4);
+    assert.equal(writes.find(w=>w.action==="household").body.sameSourcePhotosOnly,true);
+    const exclusions=writes.filter(w=>w.action==="household").at(-1).body;
+    assert.deepEqual(exclusions.avoidedIngredients,["Koriander","Bladselleri"]);
+    assert.deepEqual(exclusions.lessOftenIngredients,["Pasta"]);
+    assert.deepEqual(exclusions.avoidedRecipes,["Risengrød","Bønnegryde"]);
     assert.equal(writes.find(w=>w.action==="members").body.role,"Editor");
     assert.equal(writes.find(w=>w.action==="manage" && w.body.method==="POST").body.body.ingredients[0].name,"Kartofler");
   } finally {await page.close();}

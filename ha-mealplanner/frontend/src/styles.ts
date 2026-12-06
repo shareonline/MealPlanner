@@ -19,12 +19,16 @@ export const styles = css`
   .week-table .weekday {display:block;text-transform:capitalize}
   .week-table th small {font-weight:400;margin-top:2px}
   .week-table th,.week-table td {text-align:start;border-top:1px solid var(--mp-line);padding:11px 6px}
-  .week-table th {width:32%;font-weight:550}
+  .week-table th {width:clamp(74px,18%,152px);font-weight:600}
   .week-table tr[aria-current=date] th {color:var(--mp-accent);border-inline-start:3px solid var(--mp-accent);padding-inline-start:9px}
   .week-table button {display:block;text-align:start;border:0;background:transparent;padding:5px 0;color:var(--mp-ink)}
   .week-table td.day-action {width:1%;padding:0;text-align:end}
   .day-action button {display:inline-grid;place-items:center;width:44px;height:44px;color:var(--mp-accent);--mdc-icon-size:20px}
   .week-table small {display:block;color:var(--mp-muted)}
+  .week-table .calendar-meal {display:flex;align-items:center;gap:12px;width:100%;min-height:44px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+  .calendar-meal small {margin-top:3px;font-size:.8rem;font-weight:400}
+  .calendar-meal mealplanner-photo {width:54px;height:48px;flex:none;border-radius:9px}
+  .calendar-meal:hover>span {text-decoration:underline;text-underline-offset:3px}
   button {font:inherit;color:inherit;cursor:pointer} button:focus-visible {outline:3px solid var(--mp-accent);outline-offset:3px}
   .hero {border:1px solid var(--mp-line);border-radius:14px;overflow:hidden;display:grid;background:var(--mp-wash)}
   .hero mealplanner-photo {width:100%;aspect-ratio:2.25}
@@ -48,16 +52,53 @@ export const styles = css`
   .grid {grid-template-columns:repeat(var(--mp-cols,2),minmax(0,1fr));gap:15px 12px}
   .grid .row {display:flex;flex-flow:column;align-items:stretch;gap:6px;border:0;padding:0}
   .grid mealplanner-photo {width:100%;height:auto;aspect-ratio:1.55}.grid .arrow {display:none}
-  dialog {width:min(540px,calc(100vw - 24px));max-height:85dvh;border:1px solid var(--mp-line);border-radius:18px;padding:0;
+  dialog {width:min(1340px,calc(100vw - clamp(12px,5vw,110px)));max-width:none;max-height:94dvh;border:1px solid var(--mp-line);border-radius:20px;padding:0;
     background:var(--mp-paper);color:var(--mp-ink);box-shadow:0 12px 64px #0005;overscroll-behavior:contain}
   dialog::backdrop {background:#15180fc2} .modal-head {position:sticky;top:0;display:flex;justify-content:flex-end;height:0;z-index:1}
   .close {margin:12px;display:grid;place-items:center;min-width:40px;height:40px;font-size:24px;border-radius:50%;border:1px solid var(--mp-line);background:var(--mp-paper)}
-  .dialog-copy {padding:20px 24px 24px}.dialog-copy:first-of-type,dialog.no-photo .dialog-copy {padding-top:48px}
-  dialog h2 {font-size:2rem;line-height:1.12;margin:7px 0}dialog h3 {font-size:1rem;margin:20px 0 6px}
-  dialog mealplanner-photo {height:clamp(140px,30vh,220px)}dialog .meta {font-size:.88rem;margin:10px 0}
+  .dialog-copy,.recipe-body {padding:clamp(18px,2.4vw,36px);min-width:0;overflow-wrap:anywhere}
+  .recipe-intro {background:var(--mp-wash);border-bottom:1px solid var(--mp-line)}
+  dialog.no-photo .dialog-copy {padding-right:64px}
+  dialog h2 {font-size:clamp(1.7rem,3vw,3rem);line-height:1.08;margin:8px 0 12px;text-wrap:balance}
+  dialog h3 {font-size:1.15rem;margin:0 0 10px}.recipe-body>h3 {margin-top:24px}
+  .dialog-copy {align-self:center;line-height:1.55}.dialog-copy .description {margin-bottom:10px}
+  .dialog-copy .meta {font-size:.9rem;margin-top:12px}
+  .recipe-columns {display:grid;gap:clamp(20px,3vw,50px)}
+  dialog mealplanner-photo {height:clamp(150px,30dvh,310px);--mp-photo-fit:scale-down}
+  .recipe-body ol {padding-inline-start:1.6rem}.recipe-body ol li {padding-inline-start:7px;line-height:1.65;margin:0 0 12px}
+  .recipe-body ol li::marker {color:var(--mp-accent);font-weight:700}
   .ingredients,ol {margin:0;padding:0}.ingredients {list-style:none}.ingredients li {display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--mp-line);padding:7px 0}
   .amount {white-space:nowrap;color:var(--mp-muted)}ol {padding-inline-start:1.4rem}ol li {padding-inline-start:4px;margin:8px 0;line-height:1.5}
   .nutrients {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.nutrients span {background:var(--mp-wash);padding:9px 11px;border-radius:8px;font-size:.86rem}
   @container (min-width:580px) {.hero.has-photo {grid-template-columns:1.03fr 1fr}.hero mealplanner-photo {height:100%;min-height:210px;aspect-ratio:auto}}
   @container (max-width:380px) {.grid {grid-template-columns:repeat(min(var(--mp-cols,2),2),minmax(0,1fr))}.row {gap:8px}.row mealplanner-photo {width:50px;height:52px}.grid mealplanner-photo {width:100%;height:auto}}
+  @container (max-width:500px) {
+    .calendar-meal mealplanner-photo {display:none}.week-table td,.week-table th {padding-block:7px}
+    .week-table .day-action {padding:0}.range {font-variant-numeric:tabular-nums}
+  }
+  @container (min-width:720px) {
+    .featured-week {display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.3fr);gap:clamp(18px,2.2cqi,38px);align-items:start}
+    .featured-week .hero {grid-template-columns:minmax(0,1fr);background:var(--mp-wash)}
+    .featured-week .hero mealplanner-photo {height:auto;min-height:0;aspect-ratio:1.6}
+    .featured-week .hero-copy {padding:clamp(24px,2.7cqi,44px)}
+    .featured-week .dish-title {font-size:clamp(2rem,3.8cqi,3.8rem);text-wrap:balance}
+    .featured-week .description {font-size:1rem}.featured-week .action {min-height:44px;margin-top:18px}
+    .featured-week .summary {grid-column:1/-1;margin:0}.featured-week .week-table {margin:0}
+    .calendar-only .week-table tbody {display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+    .calendar-only .week-table tr {position:relative;display:flex;flex-direction:column;background:var(--mp-wash);
+      border:1px solid var(--mp-line);border-radius:14px;padding:16px;min-width:0}
+    .calendar-only .week-table th,.calendar-only .week-table td {width:auto;border:0;padding:0}
+    .calendar-only .week-table th {padding-inline-end:30px}
+    .calendar-only .week-table .day-action {position:absolute;inset-block-start:4px;inset-inline-end:0}
+    .calendar-only .calendar-meal {display:grid;gap:8px;padding:12px 0 0}
+    .calendar-only .calendar-meal mealplanner-photo {width:100%;height:auto;aspect-ratio:1.75}
+    .calendar-only .muted {display:block;padding-top:12px}.calendar-only .summary {margin-top:16px}
+  }
+  @media(min-width:740px) {
+    dialog:not(.no-photo) .recipe-intro {display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}
+    .recipe-intro mealplanner-photo {height:auto;min-height:clamp(165px,26dvh,340px)}
+    .dialog-copy {padding-inline-end:60px}
+    .recipe-columns {grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}
+    .nutrients {grid-template-columns:repeat(4,minmax(0,1fr))}
+  }
 `;
