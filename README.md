@@ -51,7 +51,7 @@ På brede skærme vises ingredienser og fremgangsmåde side om side. Fotoet brug
 
 Når AI tilpasser en opskrift fra en kilde, kan du læse ændringerne under **Tilpasninger** ved kildelinket. I biblioteket kan du redigere noten eller tilføje en til en ældre opskrift. Angiv gerne både originalens og din opskrifts mængder, for eksempel »Kyllingebrystet er øget fra 1 pund (ca. 454 g) til 850 g«. [Food Heros originale kyllingechili](https://foodhero.org/recipes/white-chicken-chili)
 
-Vælg **Favorit** for at finde retten igen. Vælg **Standardopskrift** for at tage den med i fremtidige biblioteksuger, og tryk **Gem valg**. Nye AI-opskrifter starter uden markeringer. Eksisterende og manuelt oprettede opskrifter er som udgangspunkt standardopskrifter. Når du vælger **Opskriftsbibliotek** som ugens kilde, sammensættes ugen lokalt af standardopskrifterne uden AI-kald.
+Tryk på stjernen **Favorit** for at kunne filtrere retten frem i biblioteket. Vælg **Standardret** for at få den foreslået oftere, når du planlægger fra biblioteket. Almindelige retter indgår også i rotationen, og husstandens fravalg gælder stadig. Du kan ændre begge markeringer i kalenderen, i dagsmenuen, på den åbne opskrift og i biblioteket. Valget gemmes straks for hele husstanden. Nye AI-opskrifter starter uden markeringer, og manuelt oprettede opskrifter starter som standardretter.
 
 ## Run locally
 

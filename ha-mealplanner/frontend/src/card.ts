@@ -6,11 +6,13 @@ import {styles} from "./styles";
 import {calendarName, panelName} from "./elements";
 import {photoCredit} from "./photo";
 import {scheduledEditor} from "./management";
+import {RecipeMarkControls, recipeMarkStyles} from "./recipe-marks";
 import "./editor";
 import "./panel";
 
 export class MealPlannerCard extends LitElement {
-  static styles = styles;
+  static styles = [styles,recipeMarkStyles];
+  private marks=new RecipeMarkControls(this);
   private config?: CardConfig;
   private home?: Hass;
   private selected?: Meal;
@@ -42,12 +44,16 @@ export class MealPlannerCard extends LitElement {
     const old = this.home, entity = this.config?.entity || "";
     this.home = value;
     if (old?.states[entity] === value.states[entity] && old?.language === value.language &&
-        old?.themes?.darkMode === value.themes?.darkMode && old?.panels === value.panels) return;
+        old?.themes?.darkMode === value.themes?.darkMode && old?.panels === value.panels &&
+        old?.user?.id===value.user?.id && old?.user?.is_admin===value.user?.is_admin) return;
     this.toggleAttribute("dark", !!value.themes?.darkMode);
     const state = value.states[entity];
-    if (this.selected && (!state || state.state === "unavailable" ||
-        !state.attributes.meals?.some(m => this.sameSlot(m, this.selected!) && m.version === this.selected!.version &&
-          m.servings === this.selected!.servings && m.cook_servings === this.selected!.cook_servings))) this.closeDialog();
+    if(this.selected){
+      const current=state?.attributes.meals?.find(m=>this.sameSlot(m,this.selected!) &&
+        m.servings===this.selected!.servings && m.cook_servings===this.selected!.cook_servings);
+      if(!current || state.state==="unavailable" || old?.user?.id!==value.user?.id || old?.user?.is_admin!==value.user?.is_admin)this.closeDialog();
+      else if(current.version!==this.selected.version)this.selected=current;
+    }
     this.requestUpdate();
   }
   disconnectedCallback() { this.closeDialog(); super.disconnectedCallback(); }
@@ -94,7 +100,8 @@ export class MealPlannerCard extends LitElement {
           <th scope="row"><span class="weekday">${prettyDate(date, this.locale, {weekday:"long"})}</span>
             <small>${prettyDate(date, this.locale, {day:"numeric",month:"short"})}</small></th>
           <td>${meals.length ? meals.map(m => html`<button class="calendar-meal" @click=${() => this.openMeal(m)}>
-            ${m.image ? this.photo(m) : nothing}<span>${m.name}<small>${label(this.t, m.type)}</small></span></button>`) : html`<span class="muted">${this.t.unplanned}</span>`}</td>
+            ${m.image ? this.photo(m) : nothing}<span>${m.name}<small>${label(this.t, m.type)}</small></span></button>
+            ${this.config?.edit_recipes || this.home?.user?.is_admin?this.dishMarks(m,true):nothing}`) : html`<span class="muted">${this.t.unplanned}</span>`}</td>
           ${this.config?.edit_days ? html`<td class="day-action"><button
             aria-label=${this.t.editDay + " " + prettyDate(date, this.locale, {weekday:"long",day:"numeric",month:"long"})}
             @click=${() => this.dispatchEvent(new CustomEvent("edit-day", {detail:date,bubbles:true,composed:true}))}>
@@ -161,6 +168,9 @@ export class MealPlannerCard extends LitElement {
     if(this.selected===m)this.closeDialog();
     this.dispatchEvent(new CustomEvent("meal-changed",{bubbles:true,composed:true,detail:m}));
   }
+  private dishMarks(m:Meal,compact=false){
+    return this.marks.render(m,this.locale,body=>this.weekAction(m,"manage",body),compact);
+  }
   private mealSlot(m:Meal){return {date:m.date,type:m.type,id:m.id,revision:m.revision,servings:m.servings,leftoverFrom:m.leftover_from};}
   private async removeMeal(m:Meal){
     const day=prettyDate(m.date,this.locale,{weekday:"long",day:"numeric",month:"long"});
@@ -199,6 +209,7 @@ export class MealPlannerCard extends LitElement {
       <div class="modal-head"><button class="close" autofocus aria-label=${t.close} @click=${this.closeDialog}>×</button></div>
       <div class="recipe-intro">${m.image ? this.photo(m,true) : nothing}<div class="dialog-copy"><div class="eyebrow">${prettyDate(m.date,this.locale,{weekday:"long",month:"short",day:"numeric"})}</div>
       <h2 id="recipe-title">${m.name}</h2>
+      ${this.rights.edit && !this.editing?this.dishMarks(m):nothing}
       ${!this.editing && (this.rights.edit || this.rights.plan)?html`<div class="recipe-actions">
         ${this.config?.calendar && this.rights.plan && m.type==="Dinner"?html`<button ?disabled=${this.removing} @click=${()=>{
           this.closeDialog();this.dispatchEvent(new CustomEvent("edit-day",{detail:m.date,bubbles:true,composed:true}));

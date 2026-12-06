@@ -2,6 +2,7 @@ export interface Nutrition {
   calories: number; proteinGrams: number; carbohydrateGrams: number; fatGrams: number;
 }
 export interface Meal {
+  favorite?:boolean; isStandard?:boolean; rating?:number|null;
   week_start?: string;
   date: string; type: string; id: string; revision: number; version: string;
   name: string; description: string; minutes: number; image: boolean;

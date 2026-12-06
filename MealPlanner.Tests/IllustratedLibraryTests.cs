@@ -47,6 +47,9 @@ public sealed class IllustratedLibraryTests(ApiFixture api) : IClassFixture<ApiF
         marked.EnsureSuccessStatusCode();
         var filter=await api.Reader.GetFromJsonAsync<JsonObject>("/api/recipes?standard=true",ct);
         Assert.Equal(0,(int)filter!["totalCount"]!);
+        var unmarkedPlan=await api.Admin.PostAsJsonAsync("/api/mealplans/generate",new {startDate="2038-09-27",days=1},ct);
+        var unmarked=await unmarkedPlan.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>(ct);
+        Assert.Equal((string?)saved["id"],(string?)unmarked!["meals"]![0]!["recipe"]!["id"]);
         var detail=await marked.Content.ReadFromJsonAsync<JsonObject>(ct);
         (await api.Admin.PutAsJsonAsync($"/api/recipes/{saved["id"]}/feedback?version={detail!["recipe"]!["version"]}",new {favorite=true,isStandard=true},ct)).EnsureSuccessStatusCode();
         var planned=await api.Admin.PostAsync("/api/weeks/2038-10-04/generate?source=library",null,ct);

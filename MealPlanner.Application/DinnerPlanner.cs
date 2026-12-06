@@ -55,7 +55,10 @@ public static class DinnerPlanner
                 .ThenByDescending(r => request.PreferSeasonal && r.SeasonMonths.Contains(slot.Date.Month))
                 .ThenByDescending(r => ingredients[r.Id].Count(preferred.Contains))
                 .ThenByDescending(r => request.FavorSharedIngredients ? ingredients[r.Id].Count(selectedIngredients.Contains) : 0)
-                .ThenBy(r => recent.GetValueOrDefault(r.Id)).ThenByDescending(r => r.Favorite)
+                .ThenByDescending(r => recent.TryGetValue(r.Id, out var last)
+                    ? (slot.Date.DayNumber - last.DayNumber) * (r.IsStandard ? 2 : 1)
+                    : int.MaxValue)
+                .ThenByDescending(r => r.IsStandard).ThenByDescending(r => r.Favorite)
                 .ThenByDescending(r => r.Rating).ThenBy(r => r.Id).Take(30).ToArray();
             var first = options[0];
             if (lessOften.Contains(first.Id)) lastLessOften = slot.Date;

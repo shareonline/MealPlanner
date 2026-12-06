@@ -1,5 +1,6 @@
 import {LitElement, css, html, nothing} from "lit";
 import {photoCredit} from "./photo";
+import {RecipeMarkControls, recipeMarkStyles, type MarksChange} from "./recipe-marks";
 import {keyed} from "lit/directives/keyed.js";
 import {live} from "lit/directives/live.js";
 import {html as staticHtml} from "lit/static-html.js";
@@ -25,6 +26,20 @@ const blankRecipe=():Detail=>({recipe:{id:"",version:"",name:"",description:"",b
   ingredients:[{name:"",quantity:1,unit:"Piece"}],steps:[""]});
 
 class Management extends LitElement {
+  private marks=new RecipeMarkControls(this);
+  constructor(){
+    super();
+    this.addEventListener("recipe-marks-changed",event=>{
+      const {previous,recipe}=(event as CustomEvent<MarksChange>).detail;
+      for(const row of [this.detail?.recipe,this.beforeProposal?.recipe,this.list?.items.find(i=>i.id===recipe.id)]){
+        if(row?.id===recipe.id && row.version===previous)Object.assign(row,recipe);
+      }
+      this.message=this.tr("Dine valg er gemt.","Preferences saved.");
+      if(!this.scheduled && ((this.filter==="favorite" && !recipe.favorite) || (this.filter==="standard" && !recipe.isStandard))){
+        void this.run(()=>this.load());
+      }
+    });
+  }
   static properties = {language:{attribute:false}, edit:{type:Boolean}, draftAi:{type:Boolean}, call:{attribute:false}, group:{state:true},
     page:{state:true}, list:{state:true}, detail:{state:true}, menu:{state:true}, busy:{state:true}, message:{state:true}, checks:{state:true},stats:{state:true}};
   language="da"; edit=false; call!:Api;
@@ -37,14 +52,14 @@ class Management extends LitElement {
   private filter=""; private thumbnail="";
   private list?:Page; private detail?:Detail; private menu?:Menu; private choices:Item[]=[]; private checks?:Check[];
   private stats?:Record<string,number>; private busy=false; private message=""; private failed=false;
-  static styles=css`:host{display:block;margin-top:1rem} *{box-sizing:border-box} form,.fields,.toolbar{display:flex;flex-wrap:wrap;gap:.65rem;align-items:end}
+  static styles=[recipeMarkStyles,css`:host{display:block;margin-top:1rem} *{box-sizing:border-box} form,.fields,.toolbar{display:flex;flex-wrap:wrap;gap:.65rem;align-items:end}
     label{display:grid;gap:.3rem;flex:1 1 10rem} input,select,button,textarea{font:inherit;color:inherit;background:var(--card-background-color,Canvas);
     padding:.5rem;border:1px solid var(--divider-color,#aaa);border-radius:8px;max-width:100%;min-height:40px} button{cursor:pointer}
     button[aria-pressed=true]{font-weight:bold;text-decoration:underline} textarea{min-height:5rem} fieldset{margin:.75rem 0;border:1px solid var(--divider-color,#aaa);border-radius:8px;min-width:0}
     .wide,.line{flex-basis:100%}.line{display:flex;gap:.4rem;flex-wrap:wrap;align-items:end;margin:.45rem 0}.line input{min-width:3rem}
     .results{display:grid;gap:.3rem;margin:.75rem 0}.results button{text-align:start}.primary{background:var(--accent);color:var(--on-accent)}
     .photo{max-height:210px;max-width:100%;border-radius:8px}.flags label{display:flex;align-items:center;gap:.45rem}.flags input[type=checkbox]{width:18px;min-height:18px}.results small{color:var(--secondary-text-color);display:block}
-    .result{display:flex;flex-wrap:wrap;gap:6px}.result button:first-child{flex:1;min-width:8rem}
+    .result{display:flex;flex-wrap:wrap;gap:6px}.result>button:first-child{flex:1;min-width:8rem}
     .update-tools{margin:1rem 0}.update-tools summary{cursor:pointer;font-weight:600;padding:8px 0}
     .pagination{container-type:inline-size;border-top:1px solid var(--divider-color,#aaa);padding-top:.75rem}
     .page-meta,.page-links,.jump{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
@@ -54,7 +69,7 @@ class Management extends LitElement {
     .jump{margin-inline-start:auto}.jump label{display:flex;align-items:center;gap:.35rem;flex:none}.jump input{width:5em;min-height:44px}
     .wide-page{display:contents}.compact-jump{display:none}.results:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     @container(max-width:620px){.wide-page{display:none}.compact-jump{display:flex}.jump{margin:0;order:1}.page-links>button:last-of-type{order:2}.page-links{justify-content:center}.page-links button{min-width:38px}}
-    [role=alert]{color:var(--error-color)}h3{margin-block:1rem .5rem}`;
+    [role=alert]{color:var(--error-color)}h3{margin-block:1rem .5rem}`];
   private tr(da:string,en:string){return this.language==="en"?en:da;}
   private async run(task:()=>Promise<void>){
     if(this.busy)return;this.busy=true;this.message="";this.failed=false;
@@ -194,18 +209,17 @@ class Management extends LitElement {
       ${this.scheduled?html`<p>${tr("Gemmer en ny version i biblioteket og bruger den på denne dag.","Saves a new library revision and uses it on this day.")}
         ${this.scheduled.revision!==r.revision?tr("Du redigerer den nyeste biblioteksversion. Dagen bruger en ældre version.","You are editing the latest library revision. This day uses an older revision."):nothing}</p>`:nothing}
       ${r.id?this.updateTools(d):nothing}
-      ${r.id&&!this.scheduled?html`<fieldset><legend>${tr("Brug i biblioteket","Library preferences")}</legend>
+      ${r.id?html`<fieldset><legend>${tr("Brug i biblioteket","Library preferences")}</legend>
+        ${this.marks.render(r,this.language,this.call)}
         <form class="flags" @submit=${(e:SubmitEvent)=>{e.preventDefault();const f=new FormData(e.target as HTMLFormElement);void this.run(async()=>{
-          this.detail=await this.api<Detail>("PUT","recipes/{id}/feedback",{id:r.id,params:{version:r.version},body:{favorite:f.has("favorite"),isStandard:f.has("standard"),rating:Number(f.get("rating"))||null}});await this.load();this.message=tr("Dine valg er gemt.","Preferences saved.");});}}>
-          <label><input name="favorite" type="checkbox" .checked=${r.favorite}>${tr("Favorit","Favorite")}</label>
-          <label><input name="standard" type="checkbox" .checked=${r.isStandard!==false}>${tr("Standardopskrift · brug i biblioteksuger","Standard recipe · include in library weeks")}</label>
+          await this.marks.save(r,{rating:Number(f.get("rating"))||null},this.call);});}}>
           <label>${tr("Stjerner","Stars")}<select name="rating">${[0,1,2,3,4,5].map(i=>html`<option value=${i} ?selected=${(r.rating||0)===i}>${i||"–"}</option>`)}</select></label>
-          <button>${tr("Gem valg","Save preferences")}</button></form>
-        <button type="button" @click=${()=>void this.run(async()=>{
+          <button>${tr("Gem bedømmelse","Save rating")}</button></form>
+        ${!this.scheduled?html`<button type="button" @click=${()=>void this.run(async()=>{
           const saved=await this.api<Detail>("GET","recipes/{id}",{id:r.id});
           await this.avoidRecipe(saved.recipe.name!);
           this.message=tr("Opskriften står nu under Husstand → Fravalg.","The recipe is now listed under Household → Suggestion exclusions.");
-        })}>${tr("Fravælg denne ret i forslag","Exclude this dish from suggestions")}</button>
+        })}>${tr("Fravælg denne ret i forslag","Exclude this dish from suggestions")}</button>`:nothing}
       </fieldset>`:nothing}
       <form @submit=${(e:Event)=>{e.preventDefault();void this.run(save);}}>
       ${this.field(t.recipeName,r.name||"",v=>r.name=v,"text",true)}
@@ -306,7 +320,8 @@ class Management extends LitElement {
       <button value="stats">${tr("Vis statistik","Show statistics")}</button></form>
       ${this.stats?html`<p>${this.stats.meals} ${tr("måltider","meals")} · ${this.stats.servings} ${tr("portioner","servings")} · ${this.stats.averageCaloriesPerServing??"–"} kcal · ${this.stats.estimatedCostDkk??"–"} kr.</p>`:nothing}`}
       <div class="results" role="region" tabindex="-1" aria-label=${tr("Resultater","Results")}>${this.list?.items.map(i=>html`<div class="result"><button @click=${()=>void this.run(()=>this.open(i))}>${i.name||[i.startDate,i.endDate].join(" – ")} ${i.status==="Draft"?tr("· Udkast","· Draft"):""}
-        ${rec?html`<small>${[i.favorite?tr("★ Favorit","★ Favorite"):"",i.isStandard?tr("Standardopskrift","Standard recipe"):""].filter(Boolean).join(" · ")}</small>`:nothing}</button>
+        ${rec&&!this.edit?html`<small>${[i.favorite?tr("★ Favorit","★ Favorite"):"",i.isStandard?tr("Standardret","Standard dish"):""].filter(Boolean).join(" · ")}</small>`:nothing}</button>
+        ${rec&&this.edit?this.marks.render(i,this.language,this.call,true):nothing}
         ${rec&&this.edit?html`<button aria-label=${tr("Redigér ","Edit ")+i.name} @click=${()=>void this.run(()=>this.open(i))}>${tr("Redigér","Edit")}</button>
         <button aria-label=${tr("Slet ","Delete ")+i.name} @click=${()=>void this.run(()=>this.removeRecord(i))}>${tr("Slet","Delete")}</button>`:nothing}</div>`)}</div>
       ${this.list && !this.list.items.length?html`<p role="status">${tr("Ingen resultater","No results")}</p>`:nothing}

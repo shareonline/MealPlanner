@@ -75,7 +75,7 @@ public sealed class WeekPlanning(PlannerDbContext db, SettingsService settings, 
 
     private async Task SeedLibrary(CancellationToken ct)
     {
-        if (!await db.Recipes.AnyAsync(r => r.IsStandard || r.SourceSlug == null, ct))
+        if (!await db.Recipes.AnyAsync(ct))
         {
             var json = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
             foreach (var resource in new[] { "DecemberWeek", "MoreDinners" })

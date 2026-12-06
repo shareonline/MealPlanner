@@ -120,6 +120,7 @@ def display_meal(row):
         "servings": row["servings"], "cook_servings": row["cookServings"], "leftover_from": row["leftoverFrom"],
         "id": str(UUID(recipe["id"])), "revision": int(recipe["revision"]), "version": str(UUID(recipe["version"])),
         "name": recipe["name"], "description": recipe["description"][:250],
+        "favorite": recipe.get("favorite", False), "isStandard": recipe.get("isStandard", True), "rating": recipe.get("rating"),
         "image": bool(recipe["imageUrl"]), "minutes": recipe["totalMinutes"],
         "nutrition": recipe["nutritionPerServing"],
     }

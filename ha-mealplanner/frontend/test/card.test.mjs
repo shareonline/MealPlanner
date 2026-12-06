@@ -94,9 +94,10 @@ test("edit the opened meal, review online steps or an AI proposal, and remove on
         const action=new URL(path,location.href).pathname.split("/").pop(), request=opts?.body&&JSON.parse(opts.body);
         const recipe={id:"a35f59ad-e075-4688-9d4c-9a4f158c6dd5",version:"current",revision:3,
           name:"Mørbrad",description:"",difficulty:"Easy",baseServings:2,preparationMinutes:10,cookingMinutes:20,
-          nutritionPerServing:{calories:500,proteinGrams:40,carbohydrateGrams:20,fatGrams:12},tags:[],seasonMonths:[],favorite:false};
+          nutritionPerServing:{calories:500,proteinGrams:40,carbohydrateGrams:20,fatGrams:12},tags:[],seasonMonths:[],favorite:false,isStandard:false};
         const detail={recipe,ingredients:[{name:"Kartofler",quantity:320,unit:"Gram"}],steps:["Kog kartoflerne."]};
         if(action==="manage"){
+          if(request.resource.endsWith("/feedback"))return Response.json({...detail,recipe:{...recipe,...request.body,version:"after-star"}});
           if(request.resource.endsWith("/reference"))return Response.json({url:"https://foodhero.org/recipes/potatoes",name:"Potatoes",ingredients:["Potatoes"],method:"Boil the potatoes."});
           if(request.resource.endsWith("/suggest-update"))return Response.json({...request.body.draft,description:"AI-forslag"});
           return Response.json(detail);
@@ -121,6 +122,8 @@ test("edit the opened meal, review online steps or an AI proposal, and remove on
     await dialog.getByRole("button",{name:"Lav AI-forslag"}).click();
     await dialog.getByText(/AI-forslaget er klar/).waitFor();
     assert.equal(await dialog.getByLabel("Beskrivelse").inputValue(),"AI-forslag");
+    await dialog.getByRole("button",{name:"Favorit",exact:true}).click();
+    await dialog.getByRole("button",{name:"Favorit",exact:true,pressed:true}).waitFor();
     assert.equal(await page.evaluate(()=>window.mealWrites.length),0);
     await dialog.getByRole("button",{name:"Gem for denne dag og i biblioteket"}).click();
     await dialog.waitFor({state:"detached"});
@@ -133,7 +136,7 @@ test("edit the opened meal, review online steps or an AI proposal, and remove on
     await dialog.waitFor({state:"detached"});
     const [edit,remove]=await page.evaluate(()=>window.mealWrites);
     assert.equal(edit.request.slot.revision,2);
-    assert.equal(edit.request.version,"current");
+    assert.equal(edit.request.version,"after-star");
     assert.equal(edit.request.recipe.description,"AI-forslag");
     assert.deepEqual(remove.request,edit.request.slot);
   }finally{await page.close();}
@@ -457,6 +460,50 @@ test("browse past weeks, jump to ISO week 53 and open its scheduled recipe", asy
   } finally {await page.close();}
 });
 
+test("calendar, recipe and day editor share independent household marks across pinned revisions",async()=>{
+  const page=await setup(360);
+  try{
+    await page.evaluate(()=>{
+      const panel=document.createElement(window.panelName);
+      document.querySelector("mealplanner-week-card").replaceWith(panel);
+      const week=window.home.states["sensor.household_week"].attributes;
+      const flags={id:week.meals[0].id,favorite:false,isStandard:false,rating:4,version:"v1"};
+      for(const meal of week.meals)Object.assign(meal,flags);
+      window.markWrites=[];
+      panel.hass={...window.home,user:{id:"editor",is_admin:true},fetchWithAuth:async(path,opts)=>{
+        if(path.includes("/manage")){
+          const change=JSON.parse(opts.body);
+          if(change.resource==="recipes/{id}/feedback"){
+            if(change.params.version!==flags.version)return Response.json({message:"Stale version"},{status:409});
+            window.markWrites.push(change.body);
+            Object.assign(flags,change.body,{version:"v"+(window.markWrites.length+1)});
+            return Response.json({recipe:flags});
+          }
+        }
+        if(path.includes("/planning-ai"))return Response.json({source:null,target:null});
+        return window.home.fetchWithAuth(path,opts);
+      }};
+    });
+    const star=page.getByRole("button",{name:"Favorit · Svinemørbrad med hasselbackkartofler",exact:true});
+    await star.click();
+    await page.getByRole("button",{name:"Favorit · Chili con carne",pressed:true}).waitFor();
+    await page.getByRole("button",{name:/Vis opskrift/}).click();
+    let dialog=page.getByRole("dialog");
+    await dialog.getByRole("button",{name:"Favorit",exact:true,pressed:true}).waitFor();
+    await dialog.getByRole("button",{name:"Standardret",exact:true,pressed:false}).click();
+    await dialog.getByRole("button",{name:"Standardret",exact:true,pressed:true}).waitFor();
+    await dialog.getByRole("button",{name:"Vælg en anden aftensmad"}).click();
+    dialog=page.getByRole("dialog");
+    await dialog.getByRole("button",{name:"Standardret",exact:true,pressed:true}).waitFor();
+    await dialog.getByRole("button",{name:"Favorit",exact:true,pressed:true}).click();
+    await dialog.getByRole("button",{name:"Luk",exact:true}).click();
+    await page.getByRole("button",{name:"Favorit · Chili con carne",pressed:false}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.markWrites),[
+      {favorite:true,isStandard:false,rating:4},{favorite:true,isStandard:true,rating:4},{favorite:false,isStandard:true,rating:4}]);
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }finally{await page.close();}
+});
+
 test("offline setup and planner-only AI choices use the available connection",async()=>{
   const page=await setup(360);
   try{
@@ -703,9 +750,8 @@ test("household settings, member roles and recipe creation use the management AP
     assert.equal(await page.getByRole("link",{name:"Foto fra Food Hero"}).getAttribute("href"),"https://foodhero.org/recipes/bean-stew");
     assert.equal(await page.getByRole("link",{name:"CC BY-NC-SA 3.0"}).getAttribute("href"),"https://creativecommons.org/licenses/by-nc-sa/3.0/");
     assert.equal(await page.getByRole("img",{name:"Bønnegryde"}).evaluate(async img=>{await img.decode();return img.naturalWidth;}),16);
-    assert.equal(await page.getByLabel(/Standardopskrift ·/).isChecked(),false);
-    await page.getByLabel("Favorit",{exact:true}).check();
-    await page.getByRole("button",{name:"Gem valg"}).click();
+    assert.equal(await page.getByRole("button",{name:"Standardret",exact:true}).getAttribute("aria-pressed"),"false");
+    await page.getByRole("button",{name:"Favorit",exact:true}).click();
     await page.getByText("Dine valg er gemt.").waitFor();
     await page.getByRole("button",{name:/Tilbage til listen/}).click();
     await page.getByLabel("Vis",{exact:true}).selectOption("favorite");

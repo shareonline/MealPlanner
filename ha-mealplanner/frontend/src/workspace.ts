@@ -9,6 +9,7 @@ import {addDays, isoWeek, planningWeek, label, number, prettyDate, words} from "
 import {aiForm, aiName, householdForm, usersForm} from "./kitchen-forms";
 import type {Connection, Household, Member, Membership, PlanningAi} from "./kitchen-forms";
 import {managementView} from "./management";
+import {RecipeMarkControls, recipeMarkStyles} from "./recipe-marks";
 import type {Hass, Meal, RecipeSource, Week} from "./model";
 import {photoCredit} from "./photo";
 
@@ -36,6 +37,7 @@ function slot(m:Meal) {
 }
 
 class MealPlannerWorkspace extends LitElement {
+  private marks=new RecipeMarkControls(this);
   static properties = {hass:{attribute:false}, entity:{attribute:false}, heading:{attribute:false},
     diagnosticsOpen:{state:true},selectedStart:{state:true}, selectedWeek:{state:true}, pickingWeek:{state:true}, section:{state:true}, busy:{state:true},
     message:{state:true}, error:{state:true}, items:{state:true}, weights:{state:true}, planningAi:{state:true}, aiStatusFailed:{state:true},
@@ -85,7 +87,7 @@ class MealPlannerWorkspace extends LitElement {
   private provider = "";
   private tr = (da:string,en:string) => this.hass.language === "en" ? en : da;
 
-  static styles = css`
+  static styles = [recipeMarkStyles,css`
     :host {display:block;container-type:inline-size;color:var(--primary-text-color);font:inherit}
     * {box-sizing:border-box}
     :host {--accent:light-dark(#405d32,#c5dfb1);--on-accent:light-dark(#fff,#203019);
@@ -163,7 +165,7 @@ class MealPlannerWorkspace extends LitElement {
     p {margin:10px 0} label {display:grid;gap:4px} form {align-items:end} input {width:5em;box-sizing:border-box}
     ul {padding:0;list-style:none} li {display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--divider-color)}
     [role=alert] {color:var(--error-color)} :focus-visible {outline:2px solid var(--primary-color);outline-offset:2px}
-  `;
+  `];
 
   private get week() { return this.hass?.states[this.entity]?.attributes as Week | undefined; }
   private get start() { return this.selectedStart ?? this.week?.start_date ?? ""; }
@@ -522,7 +524,9 @@ class MealPlannerWorkspace extends LitElement {
     const day = this.day!;
     const name = (d:string)=>prettyDate(d,this.hass.language,{weekday:"long",day:"numeric",month:"short"});
     return html`<dialog class="day-renew" aria-labelledby="selected-day" @close=${()=>{this.day=undefined;}}>
-      <h3 id="selected-day">${name(day)}</h3><p>${data.meals.filter(m=>m.date===day).map(m=>m.name).join(" · ") || this.t.unplanned}</p>
+      <h3 id="selected-day">${name(day)}</h3>
+      ${data.meals.some(m=>m.date===day)?data.meals.filter(m=>m.date===day).map(m=>html`<div><p>${m.name}</p>
+        ${this.hass.user?.is_admin || this.rights.edit?this.marks.render(m,this.hass.language,b=>this.api("manage",b)):nothing}</div>`):html`<p>${this.t.unplanned}</p>`}
       <h4 class="renew-title">${this.tr("Vælg aftensmad","Choose dinner")}</h4>${this.renewalActions("day")}
       ${data.meals.some(m=>m.date===day) ? html`<form class="day-move" @submit=${(e:SubmitEvent)=>{e.preventDefault();this.editWeek("swap",String(new FormData(e.target as HTMLFormElement).get("target")));}}>
         <label>${this.tr("Flyt eller byt med","Move or swap with")}
@@ -635,8 +639,9 @@ class MealPlannerWorkspace extends LitElement {
   protected render() {
     if (!this.hass) return nothing;
     const data = this.selectedStart ? this.selectedWeek : this.week;
-    const home = this.selectedStart && data ? Object.assign(Object.create(this.hass), {states:{...this.hass.states,
-      [this.entity]:{state:String(data.meals.length),attributes:data}}}) : this.hass;
+    const meals=data?.meals?.map(m=>this.marks.current(m));
+    const home = data && meals && (this.selectedStart || meals.some((m,i)=>m!==data.meals[i])) ? Object.assign(Object.create(this.hass), {states:{...this.hass.states,
+      [this.entity]:{state:String(meals.length),attributes:{...data,meals}}}}) : this.hass;
     const t = this.t, admin = !!this.hass.user?.is_admin, plan=admin || this.rights.plan, edit=admin || this.rights.edit;
     const copyMeals=plan && !!this.week?.start_date && this.start<this.week.start_date;
     return html`<div class="workspace ${!this.section && !this.diagnosticsOpen ? "overview" : ""}"><div>${this.navigation()}
