@@ -56,8 +56,9 @@ public sealed class WeekDiagnostics
     {
         lock (gate)
         {
-            if (action == "test" && runs.Any(r => r.Action == "test" && r.Status == "running"))
-                throw PlannerException.Conflict("Der kører allerede en ugeprøve.");
+            if ((action == "test" || requestHash != null) &&
+                runs.Any(r => (r.Action == "test" || r.RequestHash != null) && r.Status == "running"))
+                throw new PlannerException(409, "Der kører allerede en ugeopgave.", "active_job");
             var id = requestId ?? Guid.NewGuid();
             runs.Insert(0, new(id, week, action, source, photos, clock.GetUtcNow(), "running", [], RequestHash: requestHash));
             if (runs.Count > 20)
@@ -100,6 +101,8 @@ public sealed class WeekActivity(WeekDiagnostics journal)
         var reason = error switch {
             null => null,
             OperationCanceledException => "cancelled",
+            PlannerException {Target: "provider_config" or "provider_auth" or "provider_limit" or
+                "provider_rejected" or "provider_unavailable" or "provider_timeout"} e => e.Target,
             PlannerException {Target:"photo_source"} => "photos_missing",
             PlannerException {Target:"local_agent",Status:409} => "agent_busy",
             PlannerException {Target:"local_agent",Status:503} => "no_pickup",

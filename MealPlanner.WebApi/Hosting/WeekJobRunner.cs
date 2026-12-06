@@ -33,8 +33,6 @@ public sealed class WeekJobRunner(WeekDiagnostics journal, IServiceScopeFactory 
                 if (prior.Week == start && prior.RequestHash == hash) return prior;
                 throw PlannerException.Conflict("Opgavens id tilhører en anden anmodning.");
             }
-            if (runs.Any(r => r.RequestHash != null && r.Status == "running"))
-                throw new PlannerException(409, "Der kører allerede en planlægning.", "active_job");
             journal.Begin(start, input.Action, input.Source, input.WithPhotos, id, hash);
             queue.Writer.TryWrite(new(id, start, input));
             return Status(start, id);

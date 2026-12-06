@@ -73,7 +73,7 @@ public sealed class AiKitchen(HttpClient http, AiOptions options, HttpClient? cl
         }
         if (TextProvider == "Anthropic")
         {
-            if (claude is null) throw new PlannerException(503, "Configure the Claude text provider.");
+            if (claude is null) throw new PlannerException(503, "Configure the Claude text provider.", "provider_config");
             using var response = await PostAsync("messages", new {
                 model = options.ClaudeModel, max_tokens = 12000, system = instruction,
                 messages = new[] { new { role = "user", content = JsonSerializer.Serialize(data, Json) } }
@@ -122,7 +122,7 @@ public sealed class AiKitchen(HttpClient http, AiOptions options, HttpClient? cl
     private void RequireModel(string? model)
     {
         if (string.IsNullOrWhiteSpace(model) || (!options.Local && string.IsNullOrWhiteSpace(options.Key)))
-            throw new PlannerException(503, "Configure an OpenAI API key and model to enable this feature.");
+            throw new PlannerException(503, "Configure an OpenAI API key and model to enable this feature.", "provider_config");
     }
 
     private bool HasImageModel => !string.IsNullOrWhiteSpace(options.ImageModel);
@@ -132,13 +132,18 @@ public sealed class AiKitchen(HttpClient http, AiOptions options, HttpClient? cl
         try
         {
             using var response = await (client ?? http).PostAsJsonAsync(path, payload, Json, ct);
-            if (!response.IsSuccessStatusCode) throw new PlannerException(502, $"The generation provider returned HTTP {(int)response.StatusCode}.");
+            if (!response.IsSuccessStatusCode)
+            {
+                var status = (int)response.StatusCode;
+                var cause = status switch { 401 or 403 => "provider_auth", 429 => "provider_limit", _ => "provider_rejected" };
+                throw new PlannerException(502, $"The generation provider returned HTTP {status}.", cause);
+            }
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
             return await JsonDocument.ParseAsync(stream, cancellationToken: ct);
         }
-        catch (HttpRequestException) { throw new PlannerException(502, "The generation provider is unreachable."); }
+        catch (HttpRequestException) { throw new PlannerException(502, "The generation provider is unreachable.", "provider_unavailable"); }
         catch (JsonException) { throw InvalidResponse(); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new PlannerException(504, "The generation provider timed out."); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new PlannerException(504, "The generation provider timed out.", "provider_timeout"); }
     }
 
     private sealed record Selection(Guid[] Ids);

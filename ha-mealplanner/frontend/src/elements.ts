@@ -6,5 +6,7 @@ const suffix = version.replaceAll(".", "-");
 export const panelName = `mealplanner-panel-${suffix}`;
 export const workspaceName = `mealplanner-workspace-${suffix}`;
 export const calendarName = `mealplanner-calendar-${suffix}`;
+export const diagnosticsName = `mealplanner-diagnostics-${suffix}`;
+export const diagnosticsTag = unsafeStatic(diagnosticsName);
 export const workspaceTag = unsafeStatic(workspaceName);
 export const calendarTag = unsafeStatic(calendarName);

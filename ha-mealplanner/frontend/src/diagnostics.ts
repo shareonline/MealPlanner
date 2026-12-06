@@ -1,4 +1,5 @@
 import {LitElement, css, html, nothing} from "lit";
+import {diagnosticsName} from "./elements";
 import {version} from "../../../custom_components/mealplanner/manifest.json";
 
 interface TimelineEvent {at:string; code:string; count?:number|null}
@@ -32,6 +33,11 @@ const labels:Record<string,[string,string]> = {
   delivery:["API’et afviste agentens aflevering","API rejected the worker’s result"],conflict:["Konflikt med den gemte plan eller en opskrift","Conflict with a saved plan or recipe"],
   invalid_recipe:["En opskrift opfyldte ikke kravene","A recipe failed validation"],invalid_reply:["Ufuldstændigt svar fra modellen","Incomplete model response"],
   provider_unavailable:["Udbyderen svarede ikke som forventet","Provider unavailable"],unexpected:["Intern API-fejl","Internal API error"],
+  provider_config:["Udfyld model og forbindelse under AI-forbindelse","Set up the model and provider under AI connection"],
+  provider_auth:["AI-udbyderen afviste adgangen. Kontrollér API-nøglen.","AI provider denied access. Check the API key."],
+  provider_limit:["AI-udbyderens forbrugs- eller kaldgrænse blev nået","AI provider usage or rate limit reached"],
+  provider_timeout:["AI-udbyderen nåede ikke at svare","The AI provider timed out"],
+  provider_rejected:["AI-udbyderen afviste anmodningen","The AI provider rejected the request"],
   cancelled:["Anmodningen blev afbrudt","Request cancelled"],restart:["API’et genstartede under opgaven","API restarted during this job"]
 };
 
@@ -93,7 +99,7 @@ class MealDiagnostics extends LitElement {
   protected render(){
     const d=this.report;
     const r=d?.runs.find(x=>x.id===this.selected)??d?.runs[0];
-    const active=d?.runs.some(x=>x.action==="test"&&x.status==="running");
+    const active=d?.runs.some(x=>x.status==="running");
     return html`<section aria-label=${this.tr("Fejlsøgning","Diagnostics")}><h3>${this.tr("Fejlsøgning","Diagnostics")}</h3>
       ${this.error?html`<p role="alert">${this.error} ${d?this.tr("Viser senest hentede status.","Showing the last received status."):""}</p>`:nothing}
       ${d?html`<dl><dt>${this.tr("Containerens Codex","Container Codex")}</dt><dd>${d.agent.containerOnline?this.tr("Tilsluttet","Connected"):this.tr("Ingen nylig kontakt","No recent contact")}</dd>
@@ -127,4 +133,4 @@ class MealDiagnostics extends LitElement {
     li{padding:3px 0}time{font-variant-numeric:tabular-nums;margin-right:6px}.failure,[role=alert]{color:var(--error-color)}
   `;
 }
-if(!customElements.get("mealplanner-diagnostics-v19"))customElements.define("mealplanner-diagnostics-v19",MealDiagnostics);
+if(!customElements.get(diagnosticsName))customElements.define(diagnosticsName,MealDiagnostics);
