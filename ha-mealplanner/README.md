@@ -99,3 +99,9 @@ docker run --rm -v "$PWD:/src:ro" -w /src --entrypoint python ghcr.io/home-assis
 ```
 
 The smoke test also accepts `MEALPLANNER_TEST_URL` and `MEALPLANNER_TEST_TOKEN_FILE` for a running MealPlanner API with a published meal and photo in the current week. It checks Home Assistant setup, entities, calendar events, authenticated media, entity permissions, options and reload.
+
+### Fejlsøgning af en AI-uge
+
+Åbn **AI-forbindelse → Åbn fejlsøgning** som administrator. Her vises API-version, seneste kontakt fra containeragenten og en tidslinje for AI-generering og udskiftning af retter. Vælg en tidligere opgave for at se, om den nåede billedkilderne, agenten, kontrollen af opskrifterne og databasen.
+
+**Start ugeprøve** bruger den rigtige Codex-agent i containeren til syv retter for den viste uge. Prøven bruger din Codex-kvote og ruller prøvens databaseændringer tilbage. Slå billeder fra for at afgrænse en fejl til billedkilderne. Du kan lukke panelet og åbne historikken igen, mens prøven kører. **Hent diagnoserapport** eksporterer status og den valgte opgaves hændelser som JSON. På den administrerede container bevares de seneste 20 rapporter i API'ets datamappe over genstart. Diagnoserne indeholder fejlkoder og tidspunkter frem for API-nøgler, prompts eller rå CLI-output.

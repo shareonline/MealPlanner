@@ -282,6 +282,8 @@ async def verify_empty_installation(hass, url, token, port):
                 "expected":week_slots(rows)})
             after_ai = (await call("GET", "calendar"))["meals"]
             assert after_ai[0]["name"] == "Kartoffelfad fra testmodellen" and rows[1:] == after_ai[1:]
+        diagnostics = await call("GET", "diagnostics")
+        assert diagnostics["apiVersion"] and "containerOnline" in diagnostics["agent"]
         ordinary = await hass.auth.async_create_user("Madplanlægger", group_ids=[GROUP_ID_USER])
         token = await hass.auth.async_create_refresh_token(ordinary, client_id="http://localhost/")
         ordinary_headers = {"Authorization": "Bearer " + hass.auth.async_create_access_token(token)}
@@ -294,6 +296,9 @@ async def verify_empty_installation(hass, url, token, port):
             assert response.status == 403
         async with session.post(root+"/week/codex-test", params=query, headers=ordinary_headers, json={}) as response:
             assert response.status == 403
+        for method, action in (("GET", "diagnostics"), ("POST", "diagnostic-week")):
+            async with session.request(method, root+"/week/"+action, params=query, headers=ordinary_headers) as response:
+                assert response.status == 403
         before = (await call("GET", "calendar"))["meals"]
         change = {"action":"day", "date":before[0]["date"], "expected":week_slots(before)}
         async with session.post(root+"/week/edit", params=query, headers=ordinary_headers, json=change) as response:

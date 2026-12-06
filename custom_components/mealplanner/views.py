@@ -91,11 +91,11 @@ class WeekView(HomeAssistantView):
         return await self._handle(request, entity_id, action, True)
 
     async def _handle(self, request, entity_id, action, write):
-        if action not in (("generate", "edit", "weights", "household", "connection", "connection-test", "codex-test", "members", "member-token", "worker", "manage")
-                          if write else ("calendar", "ingredients", "weights", "search", "recipe", "permissions", "household", "connection", "members")):
+        if action not in (("diagnostic-week", "generate", "edit", "weights", "household", "connection", "connection-test", "codex-test", "members", "member-token", "worker", "manage")
+                          if write else ("diagnostics", "calendar", "ingredients", "weights", "search", "recipe", "permissions", "household", "connection", "members")):
             raise web.HTTPNotFound
         user = request[KEY_HASS_USER]
-        admin_action = action in ("connection", "connection-test", "codex-test", "members", "member-token", "worker")
+        admin_action = action in ("diagnostics", "diagnostic-week", "connection", "connection-test", "codex-test", "members", "member-token", "worker")
         entry = week_entry(request, entity_id, manage=admin_action)
         coordinator = entry.runtime_data
         client = coordinator.client
@@ -115,6 +115,12 @@ class WeekView(HomeAssistantView):
             if action == "permissions":
                 result = await client.request("GET", "kitchen/permissions")
                 result["admin"] = user.is_admin and result.get("admin") is True
+            elif action == "diagnostics":
+                result = await client.request("GET", "kitchen/diagnostics")
+            elif action == "diagnostic-week":
+                result = await client.request("POST", "kitchen/diagnostics/week", params={
+                    "start": start.isoformat(), "withPhotos": "false" if body.get("withPhotos") is False else "true",
+                    "language": "en" if body.get("language") == "en" else "da"})
             elif action == "connection":
                 result = await client.request("PUT" if write else "GET", "kitchen/connection", body=body if write else None)
             elif action == "worker":

@@ -39,6 +39,8 @@ public sealed class LocalAgentWorkflowTests
     [InlineData("provider")]
     [InlineData("local")]
     [InlineData("auto")]
+    [InlineData("test")]
+    [InlineData("test-failure")]
     public async Task RecipeOnlyWorkerPublishesIllustratedWeek(string source)
     {
         await using var api = new ApiFixture();
@@ -57,7 +59,17 @@ public sealed class LocalAgentWorkflowTests
         Assert.Equal(HttpStatusCode.NoContent, (await api.Admin.PostAsync("/api/local-agent/claim", null, ct)).StatusCode);
         // This worker supports the same recipe jobs as the saved-connection test, but no generic JSON jobs.
         api.Agent.Claim(containerCodex: true, jsonResults: false);
-        var generating = api.Admin.PostAsync(week + "/generate?source=" + source, null, ct);
+        bool diagnostic = source.StartsWith("test");
+        const string history = "/api/kitchen/diagnostics";
+        const string probe = history + "/week?start=2034-01-07";
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.Reader.GetAsync(history, ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.Reader.PostAsync(probe, null, ct)).StatusCode);
+        var generating = api.Admin.PostAsync(diagnostic ? probe : week + "/generate?source=" + source, null, ct);
+        if (diagnostic)
+        {
+            Assert.Equal(HttpStatusCode.Accepted, (await generating).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await api.Admin.PostAsync(probe, null, ct)).StatusCode);
+        }
         MealPlanner.WebApi.Hosting.AgentJob? job = null;
         for (int i = 0; i < 180 && job is null; i++)
         {
@@ -79,8 +91,37 @@ public sealed class LocalAgentWorkflowTests
             nutritionPerServing = new { calories = 500, proteinGrams = 40 }, ingredients = new[] {
                 new {name = "Beans", quantity = 200, unit = "Gram"}, new {name=$"Vegetable {i}",quantity=1,unit="Piece"} }, steps = new[] {"Chop the vegetable.","Simmer and serve."}
         }) };
-        (await api.Admin.PostAsJsonAsync($"/api/local-agent/{job.Id}/complete", menu, ct)).EnsureSuccessStatusCode();
+        (await api.Admin.PostAsync($"/api/local-agent/{job.Id}/heartbeat", null, ct)).EnsureSuccessStatusCode();
+        if (source == "test-failure")
+            (await api.Admin.PostAsync($"/api/local-agent/{job.Id}/fail?reason=cli_login", null, ct)).EnsureSuccessStatusCode();
+        else
+            (await api.Admin.PostAsJsonAsync($"/api/local-agent/{job.Id}/complete", menu, ct)).EnsureSuccessStatusCode();
         (await generating).EnsureSuccessStatusCode();
+        JsonNode run;
+        for (int i=0;;i++)
+        {
+            var report = await api.Admin.GetFromJsonAsync<JsonObject>(history, ct);
+            run = report!["runs"]!.AsArray().Single()!;
+            if ((string?)run["status"] != "running" || i >= 200) break;
+            await Task.Delay(50,ct);
+        }
+        Assert.NotNull(run["lastHeartbeat"]);
+        var codes = run["events"]!.AsArray().Select(e => (string?)e!["code"]).ToArray();
+        Assert.Contains("photos_ready",codes);
+        Assert.Contains("container_picked_up",codes);
+        Assert.DoesNotContain("Boil. Serve.",run.ToJsonString());
+        Assert.DoesNotContain("Local dinner",run.ToJsonString());
+        Assert.Equal(source == "test-failure" ? "failed" : "ok", (string?)run["status"]);
+        if (diagnostic)
+        {
+            Assert.Contains(source == "test-failure" ? "cli_login" : "rolled_back", codes);
+            var recipes = await api.Reader.GetFromJsonAsync<JsonObject>("/api/recipes", ct);
+            Assert.Equal(0,(int)recipes!["totalCount"]!);
+            var calendar = await api.Reader.GetFromJsonAsync<JsonArray>("/api/mealplans/upcoming?from=2034-01-07&days=7",ct);
+            Assert.Empty(calendar!);
+            return;
+        }
+        Assert.Contains("publish",codes);
         var rows = await api.Reader.GetFromJsonAsync<JsonArray>(week + "/ingredients", ct);
         Assert.Equal(1400m, (decimal)rows!.Single(i=>(string?)i!["name"]=="Beans")!["quantity"]!);
         var list = await api.Reader.GetFromJsonAsync<JsonObject>("/api/recipes?standard=false", ct);

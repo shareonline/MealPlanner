@@ -12,11 +12,11 @@ public sealed class LocalAgentController(LocalKitchenAgent agent) : ControllerBa
     public IActionResult Identity() => Ok(new { worker = User.IsInRole("Worker") });
 
     [HttpPost("claim")]
-    public ActionResult<AgentJob> Claim([FromQuery] bool containerCodex = false, [FromQuery] bool jsonResults = false)
+    public ActionResult<AgentJob> Claim([FromQuery] bool containerCodex = false, [FromQuery] bool jsonResults = false, [FromQuery] string? release = null)
     {
         var address = HttpContext.Connection.RemoteIpAddress;
         var inContainer = containerCodex && address is not null && System.Net.IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address);
-        return agent.Claim(inContainer, jsonResults) is { } job ? Ok(job) : NoContent();
+        return agent.Claim(inContainer, jsonResults, release) is { } job ? Ok(job) : NoContent();
     }
 
     [HttpPost("{id:guid}/heartbeat")]
@@ -41,9 +41,9 @@ public sealed class LocalAgentController(LocalKitchenAgent agent) : ControllerBa
     }
 
     [HttpPost("{id:guid}/fail")]
-    public IActionResult Fail(Guid id, [FromQuery] bool timedOut = false)
+    public IActionResult Fail(Guid id, [FromQuery] bool timedOut = false, [FromQuery] string? reason = null)
     {
-        agent.Fail(id, timedOut);
+        agent.Fail(id, timedOut, reason);
         return NoContent();
     }
 }

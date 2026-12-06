@@ -74,7 +74,7 @@ class PlannerClient:
                     raise RequestRejected(response.status, detail, target)
                 if response.status == 204:
                     return None
-                if response.status not in (200, 201):
+                if response.status not in (200, 201, 202):
                     raise ApiError(f"MealPlanner returned HTTP {response.status}")
                 if image:
                     if response.content_type != "image/webp":

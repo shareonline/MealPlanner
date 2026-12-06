@@ -36,6 +36,8 @@ if "--check" in sys.argv:
     m.run("systemctl", "is-active", "--quiet", m.AGENT_UNIT.name)
     admin = m.config()["Authentication"]["AdminToken"]
     assert m.local_api("GET", "kitchen/connection", admin)["workerOnline"]
+    reports = m.local_api("GET", "kitchen/diagnostics", admin)["runs"]
+    assert any(r["action"] == "generate" and r["week"] == "2036-06-07" and r["status"] == "ok" for r in reports)
     sys.exit(0)
 
 archive = Path("/assets") / m.ASSET
@@ -170,6 +172,9 @@ def exercise_codex():
                 time.sleep(32)
                 state = m.local_api("GET", "kitchen/connection", admin)
                 assert state["containerOnline"] and state["containerBusy"]
+                trace = m.local_api("GET", "kitchen/diagnostics", admin)["runs"][0]
+                assert trace["status"] == "running" and trace["lastHeartbeat"]
+                assert "container_picked_up" in [e["code"] for e in trace["events"]]
                 assert len(generation.result()["meals"]) == 7
             draft = m.local_api("POST", "mealplans/generate", admin, {"startDate":"2035-05-12","days":2,"useAi":True})
             assert len(draft["meals"]) == 2

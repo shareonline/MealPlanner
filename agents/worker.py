@@ -3,6 +3,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor, wait
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import socket
@@ -37,6 +38,18 @@ def generate(executable, agent, prompt, days=7):
         return menu
 
 
+def cli_failure(stderr):
+    # Inspect CLI error lines only. Never send provider output, prompts or tokens back to the API.
+    errors = " ".join(line.lower() for line in (stderr or "").splitlines() if line.lstrip().lower().startswith("error:"))
+    if any(code in errors for code in ("insufficient_quota", "usage_limit_reached", "usage limit")):
+        return "cli_quota"
+    if any(code in errors for code in ("401 unauthorized", "invalid_api_key", "refresh_token_expired", "token expired")):
+        return "cli_login"
+    if "rate_limit" in errors or "429 too many requests" in errors:
+        return "cli_rate_limit"
+    return "cli_exit"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("agent", choices=["codex", "claude"])
@@ -48,6 +61,9 @@ def main():
     claim_path = "local-agent/claim"
     if args.agent == "codex" and os.environ.get("MEALPLANNER_CONTAINER_CODEX") == "1":
         claim_path += "?containerCodex=true&jsonResults=true"
+        release = Path(__file__).resolve().parents[1].name
+        if re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", release):
+            claim_path += "&release=" + release
     notify_socket = os.environ.pop("NOTIFY_SOCKET", None)
     print(f"Waiting for MealPlanner weeks using {args.agent}.", flush=True)
     while True:
@@ -78,7 +94,15 @@ def main():
                     api.call("POST", path + "/fail?timedOut=true")
                 except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as err:
                     print(f"Generation failed ({type(err).__name__}).", file=sys.stderr, flush=True)
-                    api.call("POST", path + "/fail")
+                    if isinstance(err, subprocess.CalledProcessError):
+                        reason = cli_failure(err.stderr)
+                    elif isinstance(err, ValueError):
+                        reason = "invalid_json"
+                    elif isinstance(err, RuntimeError):
+                        reason = "delivery"
+                    else:
+                        reason = "cli_io"
+                    api.call("POST", path + "/fail?reason=" + reason)
         except (OSError, RuntimeError) as err:
             print(str(err), file=sys.stderr)
         time.sleep(4)

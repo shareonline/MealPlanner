@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
     <EmbeddedResource Include="Examples/*.json" />
+    <EmbeddedResource Include="../custom_components/mealplanner/manifest.json" LogicalName="MealPlanner.Release.json" />
     <ProjectReference Include="../MealPlanner.Infrastructure/MealPlanner.Infrastructure.csproj" />
     <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="11.0.1" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />

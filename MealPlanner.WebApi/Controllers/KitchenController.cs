@@ -13,8 +13,26 @@ using Microsoft.EntityFrameworkCore;
 namespace MealPlanner.WebApi.Controllers;
 
 [ApiController, Route("api/kitchen"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class KitchenController(KitchenConfiguration configuration, PlannerDbContext db) : ControllerBase
+public sealed class KitchenController(KitchenConfiguration configuration, PlannerDbContext db, WeekDiagnostics journal, WeekActivity trace) : ControllerBase
 {
+    private static readonly string ApiVersion = ReadRelease();
+    private static string ReadRelease()
+    {
+        using var stream = typeof(KitchenController).Assembly.GetManifestResourceStream("MealPlanner.Release.json")!;
+        using var manifest = System.Text.Json.JsonDocument.Parse(stream);
+        return manifest.RootElement.GetProperty("version").GetString()!;
+    }
+
+    [HttpGet("diagnostics"), Authorize(Policy = "Manage")]
+    public object Diagnostics([FromServices] WeekDiagnostics reports, [FromServices] LocalKitchenAgent agent,
+        [FromServices] TimeProvider clock) => new { apiVersion = ApiVersion, now = clock.GetUtcNow(),
+        started = reports.Started, agent = agent.DiagnosticStatus(), runs = reports.Snapshot() };
+
+    [HttpPost("diagnostics/week"), Authorize(Policy = "Manage")]
+    public IActionResult DiagnosticWeek([FromQuery, Microsoft.AspNetCore.Mvc.ModelBinding.BindRequired] DateOnly start,
+        [FromServices] DiagnosticWeekRunner runner, bool withPhotos = true, string? language = null) =>
+        Accepted(new { id = runner.Start(start, withPhotos, language) });
+
     [HttpGet("permissions")]
     public object Permissions() => new { plan = User.IsInRole("Admin") || User.IsInRole("Planner") || User.IsInRole("Editor"),
         edit = User.IsInRole("Admin") || User.IsInRole("Editor"), admin = User.IsInRole("Admin") };
@@ -49,12 +67,19 @@ public sealed class KitchenController(KitchenConfiguration configuration, Planne
         [FromServices] SettingsService settings, [FromQuery] string? language, CancellationToken ct)
     {
         var household = await settings.ReadAsync(ct);
-        var prompt = DinnerPrompt.Build(settings.Today(household), household, language, days: 1);
-        var result = await agent.TryGenerateAsync(prompt, ct, days: 1, containerCodexOnly: true, waitForWorker: true)
-            ?? throw new PlannerException(503, "Containerens Codex-agent er offline. Kør mealplanner codex setup i containeren.");
-        if (result.Recipes is not [RecipeInput recipe] || !TryValidateModel(recipe))
-            throw new PlannerException(502, "Codex-agenten returnerede en ufuldstændig opskrift.");
-        return recipe;
+        trace.Id = journal.Begin(settings.Today(household), "probe", "container", false);
+        try
+        {
+            var prompt = DinnerPrompt.Build(settings.Today(household), household, language, days: 1);
+            var result = await agent.TryGenerateAsync(prompt, ct, days: 1, containerCodexOnly: true, waitForWorker: true, activity: trace)
+                ?? throw new PlannerException(503, "Containerens Codex-agent er offline. Kør mealplanner codex setup i containeren.", "local_agent");
+            trace.Step("validate");
+            if (result.Recipes is not [RecipeInput recipe] || !TryValidateModel(recipe))
+                throw new PlannerException(502, "Codex-agenten returnerede en ufuldstændig opskrift.");
+            trace.End();
+            return recipe;
+        }
+        catch (Exception ex) { trace.End(ex); throw; }
     }
 
     [HttpGet("members"), Authorize(Policy = "Manage")]

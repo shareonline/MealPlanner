@@ -1,3 +1,5 @@
+import "./diagnostics";
+import {keyed} from "lit/directives/keyed.js";
 import {LitElement, css, html, nothing} from "lit";
 import {html as staticHtml} from "lit/static-html.js";
 import {calendarTag, workspaceName} from "./elements";
@@ -21,7 +23,7 @@ function slot(m:Meal) {
 
 class MealPlannerWorkspace extends LitElement {
   static properties = {hass:{attribute:false}, entity:{attribute:false}, heading:{attribute:false},
-    selectedStart:{state:true}, selectedWeek:{state:true}, pickingWeek:{state:true}, section:{state:true}, busy:{state:true},
+    diagnosticsOpen:{state:true},selectedStart:{state:true}, selectedWeek:{state:true}, pickingWeek:{state:true}, section:{state:true}, busy:{state:true},
     message:{state:true}, error:{state:true}, items:{state:true}, weights:{state:true}, source:{state:true},
     rights:{state:true}, day:{state:true}, copyChoice:{state:true}, copyDate:{state:true}, provider:{state:true}, connectionDirty:{state:true}};
   hass!: Hass;
@@ -40,6 +42,7 @@ class MealPlannerWorkspace extends LitElement {
   private source = "library";
   private preferredAi = "provider";
   private generating = false;
+  private diagnosticsOpen = false;
   private needsKey = false;
   private photoFallback?: (library:boolean)=>void;
   private term = "";
@@ -499,6 +502,11 @@ class MealPlannerWorkspace extends LitElement {
         change:v=>{this.provider=v;const key=this.shadowRoot?.querySelector<HTMLInputElement>("input[name=key]"); if(key)key.value="";},save:b=>this.configure("connection",b),pair:name=>
         void this.perform(async id=>{const pair=await this.api<{url:string;token:string}>("worker",{name});if(id===this.run){this.personalKey=pair.token;this.workerUrl=pair.url;}}),
         test:containerOnly=>this.testConnection(containerOnly)}) : nothing}
+      ${admin && (this.section==="connection" || this.generating || this.error || this.diagnosticsOpen) ? html`
+        <button type="button" aria-expanded=${this.diagnosticsOpen} @click=${()=>{this.diagnosticsOpen=!this.diagnosticsOpen;}}>
+          ${this.diagnosticsOpen?this.tr("Luk fejlsøgning","Close diagnostics"):this.tr("Åbn fejlsøgning","Open diagnostics")}</button>
+        ${this.diagnosticsOpen?keyed(this.entity,html`<mealplanner-diagnostics-v19 .week=${this.start} .language=${this.hass.language}
+          .request=${(action:string,body?:unknown)=>this.api(action,body)}></mealplanner-diagnostics-v19>`):nothing}`:nothing}
       ${this.section==="connection" && this.personalKey ? html`<p class="secret">${this.tr("Kopiér til agentens miljø","Copy to your worker environment")}<br>
         MEALPLANNER_URL = <code>${this.workerUrl}</code><br>MEALPLANNER_TOKEN = <code>${this.personalKey}</code></p>` : nothing}
       ${this.section==="household" && this.household ? householdForm(this.household,this.tr,this.hass.language,b=>this.configure("household",b)) : nothing}

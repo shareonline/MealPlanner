@@ -20,6 +20,11 @@ if (string.IsNullOrWhiteSpace(admin) || admin.Length < 32 || (reader is not null
 builder.Services.AddDbContext<PlannerDbContext>(o => o.UseNpgsql(connection));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<LocalKitchenAgent>();
+builder.Services.AddSingleton<WeekDiagnostics>();
+builder.Services.AddScoped<WeekActivity>();
+builder.Services.AddScoped<WeekKitchen>();
+builder.Services.AddSingleton<DiagnosticWeekRunner>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DiagnosticWeekRunner>());
 builder.Services.AddScoped<RecipeService>();
 builder.Services.AddScoped<ExampleWeekImporter>();
 builder.Services.AddScoped<RecipeImageService>();

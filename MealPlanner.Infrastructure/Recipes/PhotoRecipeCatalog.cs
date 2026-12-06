@@ -18,7 +18,7 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
         ["chicken", "poultry"], ["pork", "ham", "sausage"], ["beef", "steak", "meatball"],
         ["fish", "salmon", "tuna", "cod", "tilapia"], ["stew", "lentil", "soup", "chili", "casserole", "pasta", "curry", "skillet"]];
 
-    public async IAsyncEnumerable<string[]> AvailableSourcesAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    public async IAsyncEnumerable<string[]> AvailableSourcesAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct, Action<string,int?>? progress = null)
     {
         var existing = await recipes.Latest.Select(r => new { r.Recipe.SourceSlug, r.Name }).ToListAsync(ct);
         var taken = existing.Select(r => RecipeService.DishKey(r.Name)).ToHashSet();
@@ -27,6 +27,7 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
 
         foreach (var source in PhotoSource.All)
         {
+            progress?.Invoke(source == PhotoSource.FoodHero ? "foodhero" : "makebetterfood", null);
             string[] keys;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -53,7 +54,7 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
         }
     }
 
-    public async Task<List<PhotoRecipe>> ForWeekAsync(PlannerSettings settings, int days, CancellationToken ct)
+    public async Task<List<PhotoRecipe>> ForWeekAsync(PlannerSettings settings, int days, CancellationToken ct, Action<string,int?>? progress = null)
     {
         var groups = ProteinMix.Week(settings.ProteinWeights).Take(days).GroupBy(p => p)
             .Select(g => (Terms: Terms[Array.IndexOf(ProteinMix.Groups, g.Key)], Count: g.Count())).ToArray();
@@ -63,7 +64,7 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
         var warm = shelf.Slugs().ToHashSet();
         static bool Matches(string key, string[] terms) => RecipeCredit.DishSlug(key).Split('-').Any(terms.Contains);
 
-        await foreach (var keys in AvailableSourcesAsync(ct))
+        await foreach (var keys in AvailableSourcesAsync(ct, progress))
         {
             Random.Shared.Shuffle(keys);
             var ordered = keys.OrderByDescending(warm.Contains).ToArray();
@@ -96,6 +97,8 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
             // The reserve index contains main courses, including dishes without protein words in the title.
             if (keys.Length > 0 && PhotoSource.ForKey(keys[0]) == PhotoSource.MakeBetterFood)
                 await Collect(ordered, () => options.Count >= days);
+            progress?.Invoke("candidates_checked", tried.Count);
+            progress?.Invoke("candidates_total", options.Count);
             ct.ThrowIfCancellationRequested();
             if (options.Count >= days && groups.All(g => options.Count(r => Matches(r.Slug, g.Terms)) >= g.Count)) break;
         }

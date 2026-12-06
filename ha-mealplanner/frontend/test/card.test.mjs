@@ -467,3 +467,37 @@ test("household settings, member roles and recipe creation use the management AP
     assert.equal(writes.find(w=>w.action==="manage" && w.body.method==="POST").body.body.ingredients[0].name,"Kartofler");
   } finally {await page.close();}
 });
+
+test("admin runs a diagnostic week, reads the timeline and downloads its report",async()=>{
+  const page=await setup(360);
+  try {
+    await page.evaluate(()=>{
+      const panel=document.createElement(window.panelName);
+      document.querySelector("mealplanner-week-card").replaceWith(panel);
+      const now="2026-12-06T12:00:00Z";
+      const report={apiVersion:"1.9.0",started:now,now,agent:{containerOnline:true,lastContainerSeen:now},runs:[]};
+      window.probes=[];
+      panel.hass={...window.home,user:{is_admin:true},fetchWithAuth:async(path,opts)=>{
+        if(path.includes("/diagnostic-week")){
+          window.probes.push(JSON.parse(opts.body));
+          report.runs=[{id:"probe-1",week:"2026-12-05",action:"test",source:"container",photos:false,started:now,
+            status:"failed",reason:"agent_failed",httpStatus:502,events:[{at:now,code:"container_picked_up"},{at:now,code:"cli_login"}]}];
+          return Response.json({id:"probe-1"});
+        }
+        if(path.includes("/diagnostics"))return Response.json(report);
+        return Response.json({provider:"environment",serverTarget:"codex",containerOnline:true});
+      }};
+    });
+    await page.getByRole("button",{name:"AI-forbindelse"}).click();
+    await page.getByRole("button",{name:"Åbn fejlsøgning"}).click();
+    await page.getByText("Der er endnu ingen registrerede ugeopgaver.").waitFor();
+    await page.getByLabel("Med opskriftskilder og billeder").uncheck();
+    await page.getByRole("button",{name:"Start ugeprøve"}).click();
+    await page.getByText("CLI afviste login").waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.probes),[{withPhotos:false,language:"da"}]);
+    const download=page.waitForEvent("download");
+    await page.getByRole("button",{name:"Hent diagnoserapport"}).click();
+    assert.equal((await download).suggestedFilename(),"mealplanner-diagnose-probe-1.json");
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  } finally {await page.close();}
+});

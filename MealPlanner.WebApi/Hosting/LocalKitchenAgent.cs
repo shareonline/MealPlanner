@@ -9,9 +9,11 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
     private readonly object gate = new();
     private DateTimeOffset seen, containerCodexSeen, jsonWorkerSeen;
     private Pending? active;
+    private string? containerRelease;
     private sealed record Reply(WeekRecipes? Menu = null, JsonElement? Json = null);
-    private sealed class Pending(AgentJob job, bool containerOnly)
+    private sealed class Pending(AgentJob job, bool containerOnly, WeekActivity? activity)
     {
+        public WeekActivity? Activity { get; } = activity;
         public AgentJob Job { get; } = job;
         public bool ContainerOnly { get; } = containerOnly;
         public bool ClaimedByContainer { get; set; }
@@ -29,6 +31,15 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
         get { lock (gate) return containerCodexSeen != default || File.Exists("/etc/systemd/system/mealplanner-codex.service"); }
     }
 
+    public object DiagnosticStatus()
+    {
+        lock (gate) return new { online = Recent(seen), containerOnline = Recent(containerCodexSeen),
+            containerRelease, jsonCapable = Recent(jsonWorkerSeen),
+            lastSeen = seen == default ? (DateTimeOffset?)null : seen,
+            lastContainerSeen = containerCodexSeen == default ? (DateTimeOffset?)null : containerCodexSeen,
+            busy = active != null, pickedUp = active?.Pickup.Task.IsCompleted ?? false, days = active?.Job.Days };
+    }
+
     private void Contact(bool container, bool json)
     {
         seen = clock.GetUtcNow();
@@ -36,15 +47,18 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
         if (container && json) jsonWorkerSeen = seen;
     }
 
-    public AgentJob? Claim(bool containerCodex = false, bool jsonResults = false)
+    public AgentJob? Claim(bool containerCodex = false, bool jsonResults = false, string? release = null)
     {
         lock (gate)
         {
+            if (containerCodex)
+                containerRelease = release is { Length: <= 32 } && System.Text.RegularExpressions.Regex.IsMatch(release, @"^v[0-9]+\.[0-9]+\.[0-9]+\z") ? release : null;
             Contact(containerCodex, jsonResults);
             if (active is not {} p || p.Pickup.Task.IsCompleted || (p.ContainerOnly && !containerCodex) ||
                 (p.Job.JsonResult && !jsonResults)) return null;
             p.ClaimedByContainer = containerCodex;
             p.CanReturnJson = jsonResults;
+            p.Activity?.Step(containerCodex ? "container_picked_up" : "local_picked_up");
             p.Pickup.SetResult();
             return p.Job;
         }
@@ -58,18 +72,18 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
         return p;
     }
 
-    public void Heartbeat(Guid id) { lock (gate) Claimed(id); }
+    public void Heartbeat(Guid id) { lock (gate) Claimed(id).Activity?.Heartbeat(); }
 
     public async Task<WeekRecipes?> TryGenerateAsync(string prompt, CancellationToken ct, int days = 7,
-        bool containerCodexOnly = false, bool waitForWorker = false)
-        => (await Dispatch(prompt, ct, days, containerCodexOnly, false, waitForWorker))?.Menu;
+        bool containerCodexOnly = false, bool waitForWorker = false, WeekActivity? activity = null)
+        => (await Dispatch(prompt, ct, days, containerCodexOnly, false, waitForWorker, activity))?.Menu;
 
     public async Task<JsonElement> GenerateJsonAsync(string prompt, CancellationToken ct)
         => (await Dispatch(prompt, ct, 0, true, true, ContainerConfigured))?.Json
             ?? throw new PlannerException(503, "Containerens agent hentede ikke opgaven. Kontrollér agentens status og version med systemctl status mealplanner-codex --no-pager.");
 
     private async Task<Reply?> Dispatch(string prompt, CancellationToken ct, int days, bool containerOnly, bool json,
-        bool waitForWorker)
+        bool waitForWorker, WeekActivity? activity = null)
     {
         Pending p;
         lock (gate)
@@ -77,7 +91,8 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
             if (active != null) throw new PlannerException(409, "Den lokale agent arbejder allerede på en opgave.", "local_agent");
             var contact = json ? jsonWorkerSeen : containerOnly ? containerCodexSeen : seen;
             if (!waitForWorker && !Recent(contact)) return null;
-            active = p = new(new(Guid.NewGuid(), prompt, days, json), containerOnly);
+            activity?.Step(containerOnly ? "wait_container" : "wait_local");
+            active = p = new(new(Guid.NewGuid(), prompt, days, json), containerOnly, activity);
         }
         try
         {
@@ -86,7 +101,7 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
             {
                 lock (gate)
                 {
-                    if (!p.Pickup.Task.IsCompleted) { active = null; return null; }
+                    if (!p.Pickup.Task.IsCompleted) { activity?.Step("no_pickup"); active = null; return null; }
                 }
             }
             // Start the execution deadline at pickup. The worker allows five minutes for a full week.
@@ -98,10 +113,15 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
 
     private static PlannerException TimedOut() => new(504, "Den lokale agent hentede opgaven, men nåede ikke at afslutte den.", "local_agent");
 
-    public void Fail(Guid id, bool timedOut)
+    public void Fail(Guid id, bool timedOut, string? reason = null)
     {
-        lock (gate) Claimed(id).Result.SetException(timedOut ? TimedOut() :
-            new PlannerException(502, "Agenten kunne ikke levere det ønskede resultat.", "local_agent"));
+        lock (gate)
+        {
+            var p = Claimed(id);
+            p.Activity?.Step(timedOut ? "timeout" : reason is "cli_exit" or "cli_quota" or "cli_login" or "cli_rate_limit" or "invalid_json" or "cli_io" or "delivery" ? reason : "agent_failed");
+            p.Result.SetException(timedOut ? TimedOut() :
+                new PlannerException(502, "Agenten kunne ikke levere det ønskede resultat.", "local_agent"));
+        }
     }
 
     public void Complete(Guid id, WeekRecipes? menu)
@@ -119,7 +139,7 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
             var p = Claimed(id);
             if (p.Job.JsonResult ? reply.Json?.ValueKind != JsonValueKind.Object : reply.Menu?.Recipes.Length != p.Job.Days)
                 p.Result.SetException(new PlannerException(502, "Agenten kunne ikke levere det ønskede resultat.", "local_agent"));
-            else p.Result.SetResult(reply);
+            else { p.Activity?.Step("reply"); p.Result.SetResult(reply); }
         }
     }
 }

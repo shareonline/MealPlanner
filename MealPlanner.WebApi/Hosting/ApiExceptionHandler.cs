@@ -8,10 +8,10 @@ namespace MealPlanner.WebApi.Hosting;
 
 public sealed class ApiExceptionHandler(IProblemDetailsService problems) : IExceptionHandler
 {
-    public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception error, CancellationToken ct)
+    internal static (int Status, string Title) Describe(Exception error)
     {
         var pg = error.GetBaseException() as PostgresException;
-        var problem = error switch
+        return error switch
         {
             PlannerException e => (e.Status, e.Message),
             DbUpdateConcurrencyException => (409, "Another request changed this resource. Reload its version."),
@@ -23,6 +23,11 @@ public sealed class ApiExceptionHandler(IProblemDetailsService problems) : IExce
             BadHttpRequestException e => (e.StatusCode, "Invalid request."),
             _ => (500, "An unexpected error occurred.")
         };
+    }
+
+    public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception error, CancellationToken ct)
+    {
+        var problem = Describe(error);
         context.Response.StatusCode = problem.Item1;
         var details = new ProblemDetails { Status = problem.Item1, Title = problem.Item2 };
         if (error is PlannerException {Target: {} target}) details.Extensions["target"] = target;
