@@ -100,7 +100,7 @@ public sealed class RecipeService(PlannerDbContext db, TimeProvider clock)
         return recipe;
     }
 
-    public async Task<RecipeDetail> SaveAsync(Guid? id, Guid version, RecipeInput input, CancellationToken ct, bool generated = false, string? verifiedSource = null)
+    public async Task<RecipeDetail> SaveAsync(Guid? id, Guid version, RecipeInput input, CancellationToken ct, bool generated = false, string? verifiedSource = null, PreparedPhoto? photo = null)
     {
         await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         // Serialize catalogue changes with generated inserts so a concurrent import cannot pass the same check.
@@ -132,6 +132,7 @@ public sealed class RecipeService(PlannerDbContext db, TimeProvider clock)
         }));
         revision.Steps.AddRange(input.Steps.Select((s, index) => new RecipeStep { Position = index + 1, Instruction = s.Trim() }));
         db.Add(revision);
+        if (photo is not null) await RecipeImageService.SetPhotoAsync(db, recipe.Id, photo, ct);
         await db.SaveChangesAsync(ct);
         var result = await ReadAsync(recipe.Id, revision.Number, ct);
         if (tx is not null) await tx.CommitAsync(ct);

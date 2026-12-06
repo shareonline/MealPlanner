@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using MealPlanner.Application;
 using MealPlanner.Domain;
+using MealPlanner.Infrastructure.Planning;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
@@ -145,6 +146,30 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+    }
+
+    public async Task<PhotoRecipe?> FindDishPhotoAsync(string? sourceSlug, bool sameSourceOnly, RecipeInput dish, AiKitchen ai, CancellationToken ct)
+    {
+        if (sourceSlug is not null && await CandidateAsync(sourceSlug, ct, ct) is { } original)
+        {
+            List<PhotoRecipe> photos = [original];
+            await SelectPhotosAsync(photos, sameSourceOnly, ct);
+            return photos[0];
+        }
+        if (sameSourceOnly) return null;
+        var brief = "Select only the same prepared dish, including its main ingredients and serving style. " +
+            "Return null for a different dish even if it shares ingredients. Target dish: " +
+            JsonSerializer.Serialize(new { dish.Name, dish.Description, ingredients = dish.Ingredients.Select(i => i.Name) });
+        foreach (var source in PhotoSource.All)
+        {
+            var keys = (await IndexAsync(source, ct)).Concat(shelf.Slugs().Where(k => PhotoSource.ForKey(k) == source)).Distinct().ToArray();
+            if (keys.Length == 0) continue;
+            string key;
+            try { key = await ai.FindRecipeSourceAsync(brief, keys, ct); }
+            catch (PlannerException ex) when (ex.Status == 422) { continue; }
+            if (await CandidateAsync(key, ct, ct) is { } found) return found;
+        }
+        return null;
     }
 
     private static long Resolution(byte[] webp)

@@ -5,11 +5,12 @@ import {keyed} from "lit/directives/keyed.js";
 import {live} from "lit/directives/live.js";
 import {html as staticHtml} from "lit/static-html.js";
 import {managementName,managementTag} from "./elements";
-import {addDays, label, words, type RecipeSource} from "./model";
+import {addDays, label, words, type Credit, type RecipeSource} from "./model";
 
 type Api = (request:unknown)=>Promise<unknown>;
 interface Reference {name:string;url:string;ingredients:string[];method:string}
-interface ScheduledEditor {id:string;revision:number;save:(version:string,body:unknown)=>Promise<void>}
+interface ScheduledEditor {id:string;revision:number;ai:boolean;save:(version:string,body:unknown,photoToken?:string)=>Promise<void>}
+interface PhotoPreview {token:string;thumbnail:string;credit:Credit|null;uploaded?:boolean}
 interface Item {id:string; name?:string; startDate?:string; endDate?:string; status?:string; version:string; favorite?:boolean; isStandard?:boolean}
 interface Page {items:Item[]; totalCount:number; pageNumber:number; pageSize:number; totalPages?:number; hasNextPage?:boolean; hasPreviousPage?:boolean}
 interface Ingredient {name:string; quantity:number|null; unit:string; note?:string}
@@ -47,6 +48,8 @@ class Management extends LitElement {
   scheduled?:ScheduledEditor;
   private reference?:Reference;
   private beforeProposal?:Detail;
+  private photoProposal?:PhotoPreview;
+  private photoMode="match";
   avoidRecipe!:(name:string)=>Promise<void>;
   private group:"recipes"|"mealplans"="recipes"; private page=1; private pageSize=15; private term="";
   private filter=""; private thumbnail="";
@@ -126,10 +129,11 @@ class Management extends LitElement {
           <label>${pageWord} ${keyed(current,html`<input type="number" inputmode="numeric" name="page" min="1" max=${total} required .value=${String(current)}>`)} ${of} ${total}</label>
           <button>${tr("Gå","Go")}</button></form></div>`:nothing}</nav>`;
   }
-  private reset(){this.detail=undefined;this.thumbnail="";this.menu=undefined;this.checks=undefined;this.stats=undefined;this.reference=undefined;this.beforeProposal=undefined;}
+  private reset(){this.detail=undefined;this.thumbnail="";this.menu=undefined;this.checks=undefined;this.stats=undefined;this.reference=undefined;this.beforeProposal=undefined;this.photoProposal=undefined;}
   private async openRecipe(id:string){await this.showRecipe(await this.api<Detail>("GET","recipes/{id}",{id}));}
   private async showRecipe(detail:Detail){
     this.detail=detail;this.thumbnail="";
+    this.photoProposal=undefined;this.photoMode=detail.recipe.imageUrl?"":"match";
     if(!this.scheduled && detail.recipe.imageUrl) this.thumbnail=(await this.api<{thumbnail:string}>("GET","recipes/{id}/image",{id:detail.recipe.id})).thumbnail;
   }
   private async recipeChoices(){
@@ -157,12 +161,38 @@ class Management extends LitElement {
     return html`<label>${title}<select aria-label=${title} .value=${live(value)} @change=${(e:Event)=>onInput((e.target as HTMLSelectElement).value)}>
       ${values.map((v,i)=>html`<option value=${v} ?selected=${v===value}>${names?.[i]??label(words(this.language),v)}</option>`)}</select></label>`;
   }
+  private async suggestPhoto(d:Detail){
+    const r=d.recipe;
+    this.photoProposal=await this.api<PhotoPreview>("POST","recipes/{id}/image/suggest",{id:r.id,
+      body:{version:r.version,draft:{...r,ingredients:d.ingredients,steps:d.steps},generate:this.photoMode==="generate"}});
+  }
+  private async uploadPreview(r:Recipe,file:File){
+    const bitmap=await createImageBitmap(file);
+    const canvas=document.createElement("canvas");
+    try{
+      const ratio=Math.min(1,2560/Math.max(bitmap.width,bitmap.height));
+      canvas.width=Math.max(1,Math.round(bitmap.width*ratio));canvas.height=Math.max(1,Math.round(bitmap.height*ratio));
+      canvas.getContext("2d")!.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    }finally{bitmap.close();}
+    // Keep the JSON upload within Home Assistant's HTTP request limit.
+    let data=canvas.toDataURL("image/jpeg",.9);
+    while(data.length>900000){
+      const smaller=document.createElement("canvas");smaller.width=Math.max(1,Math.floor(canvas.width*.8));smaller.height=Math.max(1,Math.floor(canvas.height*.8));
+      smaller.getContext("2d")!.drawImage(canvas,0,0,smaller.width,smaller.height);
+      canvas.width=smaller.width;canvas.height=smaller.height;canvas.getContext("2d")!.drawImage(smaller,0,0);
+      data=canvas.toDataURL("image/jpeg",.9);
+    }
+    const preview=await this.api<PhotoPreview>("POST","recipes/{id}/image/preview-upload",{
+      id:r.id,params:{version:r.version},file:data.split(",")[1]});
+    this.photoProposal={...preview,uploaded:true};
+  }
   private updateTools(d:Detail){
     const tr=this.tr.bind(this), r=d.recipe;
-    return html`<details class="update-tools"><summary>${tr("Opdatér fra nettet eller AI","Update from the web or AI")}</summary>
+    return html`<details class="update-tools" ?open=${this.scheduled?.ai || !!this.beforeProposal || !!this.photoProposal}><summary>${tr("Opdatér fra nettet eller AI","Update from the web or AI")}</summary>
       <form @submit=${(e:SubmitEvent)=>{e.preventDefault();const form=new FormData(e.target as HTMLFormElement);
         const url=String(form.get("url")||"").trim()||null, action=(e.submitter as HTMLButtonElement)?.value;
         void this.run(async()=>{
+          if(action==="photo"){await this.suggestPhoto(d);return;}
           if(action==="source"){
             this.reference=await this.api<Reference>("POST","recipes/{id}/reference",{id:r.id,body:{url}});
             return;
@@ -176,15 +206,29 @@ class Management extends LitElement {
           this.detail={recipe:{...r,name:suggested.name,description:suggested.description,baseServings:suggested.baseServings,
             preparationMinutes:suggested.preparationMinutes,cookingMinutes:suggested.cookingMinutes,difficulty:suggested.difficulty,
             nutritionPerServing:suggested.nutritionPerServing,tags:suggested.tags,
+            estimatedCostDkkPerServing:suggested.estimatedCostDkkPerServing??r.estimatedCostDkkPerServing,
+            seasonMonths:suggested.seasonMonths??r.seasonMonths,
             adaptationNotes:url && !notes.includes(url)?[notes,sourceNote].filter(Boolean).join("\n"):notes},
             ingredients:suggested.ingredients,steps:suggested.steps};
           this.message=tr("AI-forslaget er klar. Gennemgå felterne og gem dine ændringer.","Review the suggested changes and save when ready.");
+          if(this.photoMode && !this.photoProposal){
+            try{await this.suggestPhoto(this.detail);}
+            catch(e){throw Error(tr("Tekstforslaget er klar. ","The recipe draft is ready. ")+(e instanceof Error?e.message:String(e)));}
+          }
         });}}>
+        <label class="wide">${tr("Hvad skal AI opdatere?","What should AI update?")}<input name="wish" maxlength="2000"
+          placeholder=${tr("Fx mere præcise trin og næring pr. portion","E.g. clearer steps and nutrition per serving")}></label>
+        ${this.select(tr("Billede til opskriften","Recipe photo"),this.photoMode,["","match","generate"],v=>{
+          this.photoMode=v;this.photoProposal=undefined;this.requestUpdate();
+        },[tr("Kun tekst","Text only"),tr("Find et foto af samme ret","Find a photo of the same dish"),tr("Generér med billedmodel","Generate with image model")])}
+        <button class="primary" value="ai">${tr("Lav AI-forslag","Suggest changes with AI")}</button>
+        ${this.photoMode?html`<button value="photo">${tr("Lav kun billedforslag","Suggest photo only")}</button>`:nothing}
+        <label class="wide">${tr("Upload eget billede","Upload your own photo")}<input type="file" accept="image/*"
+          @change=${(e:Event)=>{const el=e.target as HTMLInputElement,file=el.files?.[0];el.value="";
+            if(file)void this.run(()=>this.uploadPreview(r,file));}}></label>
         <label class="wide">${tr("Opskriftslink fra Food Hero eller Make Better Food","Recipe link from Food Hero or Make Better Food")}
           <input name="url" type="url" maxlength="1000" .value=${this.reference?.url||r.sourceCredit?.url||""}></label>
         <button value="source">${tr("Hent oplysninger fra nettet","Fetch recipe information")}</button>
-        <label class="wide">${tr("Hvad skal AI opdatere?","What should AI update?")}<input name="wish" maxlength="2000"></label>
-        <button value="ai">${tr("Lav AI-forslag","Suggest changes with AI")}</button>
       </form>${this.reference?html`<section><h4><a href=${this.reference.url} target="_blank" rel="noopener">${this.reference.name}</a></h4>
         <ul>${this.reference.ingredients.map(i=>html`<li>${i}</li>`)}</ul><p style="white-space:pre-line">${this.reference.method}</p>
         <button type="button" @click=${()=>{const source=this.reference!;
@@ -193,17 +237,23 @@ class Management extends LitElement {
           const notes=r.adaptationNotes||"";
           this.detail={...d,recipe:{...r,adaptationNotes:notes.includes(note)?notes:[notes,note].filter(Boolean).join("\n")},steps:source.method.split(/\n+/).filter(Boolean)};
           this.message=tr("Kildens trin er indsat. Gennemgå opskriften og gem.","Review the steps from the source and save.");}}>${tr("Brug kildens fremgangsmåde","Use the source instructions")}</button></section>`:nothing}</details>
-      ${this.beforeProposal?html`<button @click=${()=>{this.detail=this.beforeProposal;this.beforeProposal=undefined;this.message="";}}>${tr("Fortryd forslag","Undo suggestion")}</button>`:nothing}`;
+      ${this.photoProposal?html`<figure><img class="photo" src=${"data:image/webp;base64,"+this.photoProposal.thumbnail}
+        alt=${tr("Billedforslag til ","Proposed photo for ")+r.name}><figcaption>${this.photoProposal.credit
+          ?photoCredit({imageCredit:this.photoProposal.credit},this.language==="en"):this.photoProposal.uploaded?tr("Dit billede","Your photo"):tr("AI-genereret billede","AI-generated image")}</figcaption></figure>
+        <button type="button" @click=${()=>{this.photoProposal=undefined;this.requestUpdate();}}>${tr("Fjern billedforslag","Discard proposed photo")}</button>`:nothing}
+      ${this.photoProposal || this.beforeProposal?html`<button type="submit" class="primary" form="recipe-fields">${tr("Gem forslag på retten","Save proposal to recipe")}</button>`:nothing}
+      ${this.beforeProposal?html`<button @click=${()=>{this.detail=this.beforeProposal;this.beforeProposal=undefined;this.photoProposal=undefined;this.message="";}}>${tr("Fortryd forslag","Undo suggestion")}</button>`:nothing}`;
   }
   private recipeEditor(d:Detail){
     const r=d.recipe, t=words(this.language), tr=this.tr.bind(this);
     if(!this.edit)return html`<h3>${r.name}</h3><p>${r.description}</p><ul>${d.ingredients.map(i=>html`<li>${i.name} · ${i.quantity} ${label(t,i.unit)}</li>`)}</ul><ol>${d.steps.map(s=>html`<li>${s}</li>`)}</ol>`;
     const save=async()=>{
       const body={...r,ingredients:d.ingredients,steps:d.steps};
-      if(this.scheduled){await this.scheduled.save(r.version,body);return;}
-      const saved=await this.api<Detail>(r.id?"PUT":"POST",r.id?"recipes/{id}":"recipes",{id:r.id,params:r.id?{version:r.version}:{},body});
+      const photoToken=this.photoProposal?.token;
+      if(this.scheduled){await this.scheduled.save(r.version,body,photoToken);return;}
+      const saved=await this.api<Detail>(r.id?"PUT":"POST",r.id?"recipes/{id}":"recipes",{id:r.id,params:r.id?{version:r.version,...(photoToken?{photoToken}:{})}:{},body});
       this.beforeProposal=undefined;
-      this.detail=saved;await this.load();this.message=tr("Opskriften er gemt.","Recipe saved.");
+      await this.showRecipe(saved);await this.load();this.message=tr("Opskriften er gemt.","Recipe saved.");
     };
     return html`<h3>${r.id?tr("Redigér opskrift","Edit recipe"):tr("Ny opskrift","New recipe")}</h3>
       ${this.scheduled?html`<p>${tr("Gemmer en ny version i biblioteket og bruger den på denne dag.","Saves a new library revision and uses it on this day.")}
@@ -221,7 +271,7 @@ class Management extends LitElement {
           this.message=tr("Opskriften står nu under Husstand → Fravalg.","The recipe is now listed under Household → Suggestion exclusions.");
         })}>${tr("Fravælg denne ret i forslag","Exclude this dish from suggestions")}</button>`:nothing}
       </fieldset>`:nothing}
-      <form @submit=${(e:Event)=>{e.preventDefault();void this.run(save);}}>
+      <form id="recipe-fields" @submit=${(e:Event)=>{e.preventDefault();void this.run(save);}}>
       ${this.field(t.recipeName,r.name||"",v=>r.name=v,"text",true)}
       <label class="wide">${tr("Beskrivelse","Description")}<textarea .value=${r.description} @input=${(e:Event)=>r.description=(e.target as HTMLTextAreaElement).value}></textarea></label>
       ${r.id || r.sourceSlug ? html`<label class="wide">${tr("Tilpasninger fra originalopskriften","Changes from the original recipe")}
@@ -245,20 +295,12 @@ class Management extends LitElement {
       <label class="wide">${tr("Fremgangsmåde · ét trin pr. linje","Method · one step per line")}<textarea required .value=${d.steps.join("\n")}
         @input=${(e:Event)=>d.steps=(e.target as HTMLTextAreaElement).value.split("\n")}></textarea></label>
       <button class="primary">${this.scheduled?tr("Gem for denne dag og i biblioteket","Save for this day and in the library"):tr("Gem opskrift","Save recipe")}</button></form>
-      ${r.id&&!this.scheduled?html`<fieldset><legend>${tr("Billede","Photo")}</legend>
-        <label>${tr("Upload billede","Upload photo")}<input type="file" accept="image/*" @change=${(e:Event)=>{const file=(e.target as HTMLInputElement).files?.[0];if(file)void this.run(async()=>{
-          const bitmap=await createImageBitmap(file);const ratio=Math.min(1,1000/Math.max(bitmap.width,bitmap.height));
-          const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*ratio));canvas.height=Math.max(1,Math.round(bitmap.height*ratio));
-          canvas.getContext("2d")!.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
-          await this.api("PUT","recipes/{id}/image",{id:r.id,params:{version:r.version},file:canvas.toDataURL("image/jpeg",.75).split(",")[1]});await this.open(r);});}}></label>
-        ${r.sourceSlug?html`<button type="button" @click=${()=>void this.run(async()=>{
-          await this.api("POST","recipes/{id}/image/from-source",{id:r.id,params:{version:r.version}});
-          await this.open(r);this.message=tr("Fotoet er hentet.","Photo updated.");
-        })}>${tr("Hent foto fra opskriftskilder","Fetch photo from recipe sources")}</button>`:nothing}
-        ${["generate","remove"].map(action=>html`<button @click=${()=>void this.run(async()=>{
-          if(action==="remove"&&!confirm(tr("Fjern billedet?","Remove photo?")))return;
-          await this.api(action==="generate"?"POST":"DELETE",action==="generate"?"recipes/{id}/image/generate":"recipes/{id}/image",{id:r.id,params:{version:r.version}});await this.open(r);
-        })}>${action==="generate"?tr("Generér billede","Generate photo"):tr("Fjern billede","Remove photo")}</button>`)}</fieldset>
+      ${r.id&&!this.scheduled?html`${r.imageUrl?html`<button @click=${()=>void this.run(async()=>{
+          if(!confirm(tr("Fjern billedet?","Remove photo?")))return;
+          const saved=await this.api<{version:string}>("DELETE","recipes/{id}/image",{id:r.id,params:{version:r.version}});
+          for(const row of [r,this.beforeProposal?.recipe])if(row)Object.assign(row,{version:saved.version,imageUrl:null,imageCredit:null});
+          this.thumbnail="";this.message=tr("Billedet er fjernet.","Photo removed.");
+        })}>${tr("Fjern billede","Remove photo")}</button>`:nothing}
         <button @click=${()=>void this.run(()=>this.removeRecord(r))}>${tr("Slet opskrift","Delete recipe")}</button>`:nothing}`;
   }
   private newSlot(date:string):Slot{return {date,mealType:"Dinner",recipeId:this.choices[0]?.id||"",servings:2};}

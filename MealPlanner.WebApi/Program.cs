@@ -31,6 +31,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<DiagnosticWeekRunn
 builder.Services.AddScoped<RecipeService>();
 builder.Services.AddScoped<ExampleWeekImporter>();
 builder.Services.AddScoped<RecipeImageService>();
+builder.Services.AddSingleton<RecipePhotoDrafts>();
 builder.Services.AddScoped<IllustratedRecipeService>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton(sp => new PhotoRecipeCache(

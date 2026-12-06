@@ -104,7 +104,11 @@ public sealed class IllustratedLibraryTests(ApiFixture api) : IClassFixture<ApiF
         var meal = plan["meals"]![0]!;
         var slot = new {date=meal["date"], type=meal["mealType"], id=latest["id"], revision=meal["recipe"]!["revision"],
             servings=meal["servings"], leftoverFrom=meal["leftoverFrom"]};
-        var change = new {slot, version=latest["version"], recipe=suggestion};
+        var imageProposal = await api.Admin.PostAsJsonAsync(resource+"/image/suggest",new {version=latest["version"], draft=suggestion},ct);
+        var preview = await imageProposal.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>(ct);
+        Assert.NotEmpty(Convert.FromBase64String((string)preview!["thumbnail"]!));
+        Assert.Equal("Food Hero",(string?)preview["credit"]!["name"]);
+        var change = new {slot, version=latest["version"], recipe=suggestion,photoToken=preview["token"]};
         Assert.Equal(HttpStatusCode.Forbidden, (await api.Reader.PostAsJsonAsync(week+"update", change, ct)).StatusCode);
         var write = await api.Admin.PostAsJsonAsync(week+"update", change, ct);
         var revision = (await write.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>(ct))!["recipe"]!["revision"];
@@ -119,5 +123,25 @@ public sealed class IllustratedLibraryTests(ApiFixture api) : IClassFixture<ApiF
         Assert.Equal(HttpStatusCode.Conflict,(await api.Admin.PostAsJsonAsync(week+"remove",updatedSlot,ct)).StatusCode);
         Assert.Equal(6,(await api.Reader.GetFromJsonAsync<JsonArray>(calendar,ct))!.Count);
         Assert.Equal(revision.GetValue<int>(),(int)(await api.Reader.GetFromJsonAsync<JsonObject>(resource,ct))!["recipe"]!["revision"]!);
+
+        // A manually entered dish has no recipe source. Its photo can still come from a verified match.
+        var local = (await (await api.Admin.PostAsJsonAsync("/api/recipes", draft, ct)).EnsureSuccessStatusCode()
+            .Content.ReadFromJsonAsync<JsonObject>(ct))!["recipe"]!;
+        var localPath = $"/api/recipes/{local["id"]}";
+        var pendingPhoto = api.Admin.PostAsJsonAsync(localPath+"/image/suggest",new {version=local["version"],draft},ct);
+        var match = await Claim();
+        Assert.Contains("same prepared dish",match.Prompt);
+        api.Agent.CompleteJson(match.Id,JsonSerializer.SerializeToElement(new { sourceSlug="chicken-stew-1" }));
+        var localPreview = (await (await pendingPhoto).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>(ct))!;
+        Assert.Null((await api.Reader.GetFromJsonAsync<JsonObject>(localPath,ct))!["recipe"]!["imageUrl"]);
+        var updatePath = $"{localPath}?version={local["version"]}";
+        Assert.Equal(HttpStatusCode.Conflict,(await api.Admin.PutAsJsonAsync(updatePath+"&photoToken="+preview["token"],edit,ct)).StatusCode);
+        var withPhoto = await api.Admin.PutAsJsonAsync(updatePath+"&photoToken="+localPreview["token"],edit,ct);
+        var original = (await withPhoto.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>(ct))!["recipe"]!;
+        Assert.Equal((string?)local["id"], (string?)original["id"]);
+        Assert.Equal(2,(int)original["revision"]!);
+        Assert.Null(original["sourceCredit"]);
+        Assert.Equal("Food Hero",(string?)original["imageCredit"]!["name"]);
+        Assert.Equal("image/webp",(await api.Reader.GetAsync((string)original["imageUrl"]!,ct)).Content.Headers.ContentType?.MediaType);
     }
 }

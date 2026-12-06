@@ -20,7 +20,7 @@ public sealed class RecipeImageService(PlannerDbContext db, RecipeService recipe
     public async Task<Guid> SaveAsync(Guid id, Guid version, Stream input, CancellationToken ct) =>
         await StoreAsync(id, version, await PrepareAsync(input, 1, ct), ct);
 
-    internal static async Task<(byte[] Full, byte[] Thumbnail)> PrepareAsync(Stream input, int minimumSide, CancellationToken ct)
+    public static async Task<(byte[] Full, byte[] Thumbnail)> PrepareAsync(Stream input, int minimumSide, CancellationToken ct)
     {
         using var buffer = new MemoryStream();
         var chunk = new byte[81920];
@@ -47,14 +47,19 @@ public sealed class RecipeImageService(PlannerDbContext db, RecipeService recipe
     internal async Task<Guid> StoreAsync(Guid id, Guid version, (byte[] Full, byte[] Thumbnail) data, CancellationToken ct, string? sourceSlug = null)
     {
         var recipe = await recipes.ForUpdateAsync(id, version, ct);
+        await SetPhotoAsync(db, id, new(data.Full, data.Thumbnail, sourceSlug), ct);
+        await db.SaveChangesAsync(ct);
+        return recipe.Version;
+    }
+
+    internal static async Task SetPhotoAsync(PlannerDbContext db, Guid id, PreparedPhoto data, CancellationToken ct)
+    {
         var image = await db.RecipeImages.FindAsync([id], ct);
         if (image is null) db.Add(image = new RecipeImage { RecipeId = id });
         image.Full = data.Full;
         image.Thumbnail = data.Thumbnail;
-        image.SourceSlug = sourceSlug;
+        image.SourceSlug = data.SourceSlug;
         image.Version = Guid.NewGuid();
-        await db.SaveChangesAsync(ct);
-        return recipe.Version;
     }
 
     private static byte[] Encode(SKBitmap bitmap, int limit)

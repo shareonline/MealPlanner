@@ -37,6 +37,41 @@ public sealed class RecipeImagesController(RecipeImageService images, RecipeServ
         return new(await images.SaveAsync(id, version, stream, ct));
     }
 
+    [HttpPost("suggest"), Authorize(Policy = "Edit")]
+    public async Task<PhotoPreview> Suggest(Guid id, RecipePhotoRequest input, [FromServices] PhotoRecipeCatalog catalog,
+        [FromServices] SettingsService settings, [FromServices] RecipePhotoDrafts drafts, CancellationToken ct)
+    {
+        var current = (await recipes.ReadAsync(id, null, ct)).Recipe;
+        if (input.Version != current.Version) throw PlannerException.Conflict("Opskriften er ændret. Åbn den igen.");
+        if (!input.Generate)
+        {
+            var strict = (await settings.ReadAsync(ct)).SameSourcePhotosOnly;
+            var photo = await catalog.FindDishPhotoAsync(current.SourceSlug, strict, input.Draft, ai, ct);
+            if (photo is not null) return drafts.Add(id, new(photo.Full, photo.Thumbnail, photo.ImageSourceSlug ?? photo.Slug));
+            if (strict) throw new PlannerException(422, "Der er intet foto fra opskriftens egen kilde. Du kan vælge et andet billedvalg eller gemme teksten alene.");
+            throw new PlannerException(422, "Ingen af billedkilderne havde et match til retten. Vælg et AI-genereret billede eller upload dit eget.");
+        }
+        var description = input.Draft.Description + " Ingredients: " + string.Join(", ", input.Draft.Ingredients.Select(i => i.Name));
+        byte[] bytes;
+        try { bytes = await ai.ImageAsync(input.Draft.Name, description, ct); }
+        catch (PlannerException ex) when (ex.Target == "provider_config")
+        { throw new PlannerException(503, "For at generere billeder skal du vælge en billedmodel under AI-forbindelse. Du kan også finde et kildefoto eller uploade et billede."); }
+        using var stream = new MemoryStream(bytes);
+        var data = await RecipeImageService.PrepareAsync(stream, 1, ct);
+        return drafts.Add(id, new(data.Full, data.Thumbnail, null));
+    }
+
+    [HttpPost("preview-upload"), Consumes("multipart/form-data"), Authorize(Policy = "Edit"), RequestSizeLimit(RecipeImageService.MaxBytes + 65536)]
+    public async Task<PhotoPreview> PreviewUpload(Guid id, [FromQuery, BindRequired] Guid version, IFormFile file,
+        [FromServices] RecipePhotoDrafts drafts, CancellationToken ct)
+    {
+        if ((await recipes.ReadAsync(id, null, ct)).Recipe.Version != version)
+            throw PlannerException.Conflict("Opskriften er ændret. Åbn den igen.");
+        await using var stream = file.OpenReadStream();
+        var data = await RecipeImageService.PrepareAsync(stream, 1, ct);
+        return drafts.Add(id, new(data.Full, data.Thumbnail, null));
+    }
+
     [HttpPost("from-source"), Authorize(Policy = "Edit")]
     public async Task<VersionResponse> FromSource(Guid id, [FromQuery, BindRequired] Guid version,
         [FromServices] PhotoRecipeCatalog catalog, [FromServices] SettingsService settings,
@@ -58,3 +93,4 @@ public sealed class RecipeImagesController(RecipeImageService images, RecipeServ
 }
 
 public sealed record VersionResponse(Guid Version);
+public sealed record RecipePhotoRequest(Guid Version, RecipeInput Draft, bool Generate = false);

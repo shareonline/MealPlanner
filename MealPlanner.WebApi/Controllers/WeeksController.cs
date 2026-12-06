@@ -40,8 +40,9 @@ public sealed class WeeksController(WeekPlanning planning, WeekJobRunner jobs) :
 
     [HttpPost("meal/update"), Authorize(Policy = "Edit")]
     public async Task<RecipeDetail> UpdateMeal(DateOnly start, ScheduledRecipeUpdate change,
-        [FromServices] PlannerDbContext db, [FromServices] PlanService plans, [FromServices] RecipeService recipes, CancellationToken ct) =>
-        (await new WeekEditing(db, plans).ChangeMealAsync(start, change.Slot, recipes, change.Recipe, change.Version, ct))!;
+        [FromServices] PlannerDbContext db, [FromServices] PlanService plans, [FromServices] RecipeService recipes,
+        [FromServices] RecipePhotoDrafts drafts, CancellationToken ct) =>
+        (await new WeekEditing(db, plans).ChangeMealAsync(start, change.Slot, recipes, change.Recipe, change.Version, ct, drafts.Get(change.Slot.Id, change.PhotoToken)))!;
 
     [HttpPost("meal/remove"), Authorize(Policy = "Plan")]
     public async Task<IActionResult> RemoveMeal(DateOnly start, CalendarSlot slot, [FromServices] PlannerDbContext db,
@@ -52,4 +53,4 @@ public sealed class WeeksController(WeekPlanning planning, WeekJobRunner jobs) :
     }
 }
 
-public sealed record ScheduledRecipeUpdate(CalendarSlot Slot, Guid Version, RecipeInput Recipe);
+public sealed record ScheduledRecipeUpdate(CalendarSlot Slot, Guid Version, RecipeInput Recipe, Guid? PhotoToken = null);

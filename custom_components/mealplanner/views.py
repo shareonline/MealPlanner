@@ -167,7 +167,7 @@ class WeekView(HomeAssistantView):
             elif action == "manage":
                 from .management import manage
                 result = await manage(client, body)
-                if body.get("method") != "GET" and body.get("resource") not in ("recipes/{id}/reference", "recipes/{id}/suggest-update"):
+                if body.get("method") != "GET" and body.get("resource") not in ("recipes/{id}/reference", "recipes/{id}/suggest-update", "recipes/{id}/image/suggest", "recipes/{id}/image/preview-upload"):
                     await coordinator.async_refresh()
             elif action == "calendar":
                 meals = await client.meals(start, 7)

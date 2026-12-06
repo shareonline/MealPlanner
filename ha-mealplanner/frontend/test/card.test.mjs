@@ -90,6 +90,7 @@ test("edit the opened meal, review online steps or an AI proposal, and remove on
     await page.evaluate(()=>{
       const card=document.querySelector("mealplanner-week-card");
       window.mealWrites=[];
+      window.home.states["sensor.household_week"].attributes.meals[0].image=false;
       card.hass={...window.home,user:{is_admin:true},fetchWithAuth:async(path,opts)=>{
         const action=new URL(path,location.href).pathname.split("/").pop(), request=opts?.body&&JSON.parse(opts.body);
         const recipe={id:"a35f59ad-e075-4688-9d4c-9a4f158c6dd5",version:"current",revision:3,
@@ -97,6 +98,7 @@ test("edit the opened meal, review online steps or an AI proposal, and remove on
           nutritionPerServing:{calories:500,proteinGrams:40,carbohydrateGrams:20,fatGrams:12},tags:[],seasonMonths:[],favorite:false,isStandard:false};
         const detail={recipe,ingredients:[{name:"Kartofler",quantity:320,unit:"Gram"}],steps:["Kog kartoflerne."]};
         if(action==="manage"){
+          if(request.resource.endsWith("/image/suggest"))return Response.json({token:"photo-preview",thumbnail:"UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAwAAUAmJYwCdAIigAD+8U2tcXNkRRYYTA7AAAA=",credit:{name:"Food Hero",url:"https://foodhero.org/recipes/potatoes"}});
           if(request.resource.endsWith("/feedback"))return Response.json({...detail,recipe:{...recipe,...request.body,version:"after-star"}});
           if(request.resource.endsWith("/reference"))return Response.json({url:"https://foodhero.org/recipes/potatoes",name:"Potatoes",ingredients:["Potatoes"],method:"Boil the potatoes."});
           if(request.resource.endsWith("/suggest-update"))return Response.json({...request.body.draft,description:"AI-forslag"});
@@ -108,9 +110,8 @@ test("edit the opened meal, review online steps or an AI proposal, and remove on
     });
     await page.getByRole("button",{name:/Vis opskrift/}).click();
     const dialog=page.getByRole("dialog");
-    await dialog.getByRole("button",{name:"Redigér eller opdatér opskrift"}).click();
+    await dialog.getByRole("button",{name:"Opdatér med AI"}).click();
     await dialog.getByText(/Dagen bruger en ældre version/).waitFor();
-    await dialog.getByText("Opdatér fra nettet eller AI").click();
     await dialog.getByLabel(/Opskriftslink/).fill("https://foodhero.org/recipes/potatoes");
     await dialog.getByRole("button",{name:"Hent oplysninger fra nettet"}).click();
     await dialog.getByRole("button",{name:"Brug kildens fremgangsmåde"}).click();
@@ -118,14 +119,16 @@ test("edit the opened meal, review online steps or an AI proposal, and remove on
     assert.match(await dialog.getByLabel("Tilpasninger fra originalopskriften").inputValue(),/foodhero.org\/recipes\/potatoes/);
     await dialog.getByText("Fortryd forslag").click();
     assert.equal(await dialog.getByLabel(/ét trin pr. linje/).inputValue(),"Kog kartoflerne.");
-    await dialog.getByText("Opdatér fra nettet eller AI").click();
     await dialog.getByRole("button",{name:"Lav AI-forslag"}).click();
     await dialog.getByText(/AI-forslaget er klar/).waitFor();
     assert.equal(await dialog.getByLabel("Beskrivelse").inputValue(),"AI-forslag");
+    const preview=dialog.getByRole("img",{name:/Billedforslag til/});
+    assert.equal(await preview.evaluate(async img=>{await img.decode();return img.naturalWidth;}),16);
+    await dialog.getByRole("link",{name:"Foto fra Food Hero",exact:true}).waitFor();
     await dialog.getByRole("button",{name:"Favorit",exact:true}).click();
     await dialog.getByRole("button",{name:"Favorit",exact:true,pressed:true}).waitFor();
     assert.equal(await page.evaluate(()=>window.mealWrites.length),0);
-    await dialog.getByRole("button",{name:"Gem for denne dag og i biblioteket"}).click();
+    await dialog.getByRole("button",{name:"Gem forslag på retten"}).click();
     await dialog.waitFor({state:"detached"});
     await page.getByRole("button",{name:/Vis opskrift/}).click();
     page.once("dialog", d=>d.dismiss());
@@ -137,6 +140,7 @@ test("edit the opened meal, review online steps or an AI proposal, and remove on
     const [edit,remove]=await page.evaluate(()=>window.mealWrites);
     assert.equal(edit.request.slot.revision,2);
     assert.equal(edit.request.version,"after-star");
+    assert.equal(edit.request.photoToken,"photo-preview");
     assert.equal(edit.request.recipe.description,"AI-forslag");
     assert.deepEqual(remove.request,edit.request.slot);
   }finally{await page.close();}

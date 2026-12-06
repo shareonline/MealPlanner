@@ -37,6 +37,8 @@ For new AI recipes choose a locally signed-in Codex or Claude worker, a server-s
 
 ### Redigér dagens ret
 
+Vælg **Opdatér med AI** direkte på retten for at forbedre den eksisterende opskrift. Mangler retten et billede, foreslår **Lav AI-forslag** både tekst og et foto af samme ret fra billedkilderne. Du kan også vælge en tilsluttet billedmodel, uploade dit eget foto eller beholde billedet og kun ændre teksten. Gennemgå forhåndsvisningen og tryk **Gem forslag på retten**. Det gemmer en ny version af samme biblioteksopskrift og bruger den på den valgte dag. Billedet deles af alle forekomster af opskriften.
+
 Åbn måltidet og vælg **Redigér eller opdatér opskrift**. Du redigerer den nyeste biblioteksversion og kan gemme den på den valgte dag. Under **Opdatér fra nettet eller AI** kan du se kildens ingredienser, bruge kildens fremgangsmåde eller få et redigerbart forslag fra husstandens AI. For retter uden en registreret kilde kan du indsætte et opskriftslink fra Food Hero eller Make Better Food. **Fjern fra denne dag** frigør pladsen i kalenderen. En opskrift kan slettes fra biblioteket, når den ikke længere bruges i en plan.
 
 ### Fravalg i madforslag

@@ -15,7 +15,7 @@ public sealed record WeekEdit(string Action, [MaxLength(28)] CalendarSlot[] Expe
 public sealed class WeekEditing(PlannerDbContext db, PlanService plans)
 {
     public async Task<RecipeDetail?> ChangeMealAsync(DateOnly start, CalendarSlot slot, RecipeService recipes,
-        RecipeInput? input, Guid version, CancellationToken ct)
+        RecipeInput? input, Guid version, CancellationToken ct, PreparedPhoto? photo = null)
     {
         if (slot.Date.DayNumber - start.DayNumber is < 0 or > 6) throw PlannerException.Invalid("Vælg en dato i den viste uge.");
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
@@ -26,7 +26,7 @@ public sealed class WeekEditing(PlannerDbContext db, PlanService plans)
             meal.Servings != slot.Servings || meal.LeftoverFrom != slot.LeftoverFrom)
             throw PlannerException.Conflict("Måltidet er ændret. Åbn dagen igen.");
 
-        var saved = input is null ? null : await recipes.SaveAsync(slot.Id, version, input, ct);
+        var saved = input is null ? null : await recipes.SaveAsync(slot.Id, version, input, ct, photo: photo);
         // Other days retain their pinned revision. A former leftover can still be cooked independently.
         var meals = plan!.Meals.Where(m => m != meal || saved != null).Select(m =>
             new MealInput(m.Date, m.MealType, m.RecipeId, m.Servings, m == meal ? saved!.Recipe.Revision : m.RecipeNumber,
