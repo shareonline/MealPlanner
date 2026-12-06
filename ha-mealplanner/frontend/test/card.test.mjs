@@ -262,9 +262,9 @@ test("an already loaded sidebar and dashboard card cannot mask the new calendar"
       }}}};
       document.body.append(panel);
     }, panelName);
-    await page.getByRole("button", {name:"Generér uge",exact:true}).waitFor();
+    await page.getByRole("button", {name:/Planlæg fra biblioteket/}).waitFor();
     await page.getByLabel("Sprog").selectOption("en");
-    await page.getByRole("button", {name:"Generate week",exact:true}).waitFor();
+    await page.getByRole("button", {name:/Plan from library/}).waitFor();
     assert.equal(await page.getByRole("table").getByRole("row").count(), 7);
     assert.equal(await page.getByText("No meal planned", {exact:true}).count(), 7);
   } finally { await page.close(); }
@@ -286,6 +286,7 @@ test("empty sidebar week, percentages, generation and combined ingredients on mo
       const oldFetch = home.fetchWithAuth;
       home.fetchWithAuth = async (path, opts) => {
         if (!path.includes("/week/")) return oldFetch(path, opts);
+        if (path.includes("/planning-ai")) return Response.json({source:"provider",target:"openai",canSelectRecipes:true});
         if (path.includes("/week/search")) return Response.json([{id:"a35f59ad-e075-4688-9d4c-9a4f158c6dd5",revision:2,name:"Kartoffelsuppe"}]);
         if (path.includes("/week/recipe")) return Response.json({name:"Kartoffelsuppe",servings:2,steps:["Kog suppen."],ingredients:[{name:"Kartofler",quantity:400,unit:"Gram"}]});
         if (path.includes("/weights")) {
@@ -321,17 +322,16 @@ test("empty sidebar week, percentages, generation and combined ingredients on mo
     await page.getByLabel("Svin %").fill("10");
     await page.getByRole("button",{name:"Gem procenter"}).click();
     await page.getByText("Procenterne er gemt.").waitFor();
-    await page.getByRole("button",{name:"Generér uge",exact:true}).click();
+    await page.getByRole("button",{name:/Planlæg fra biblioteket/}).click();
     await page.getByRole("alert").getByText(/administratornøgle/).waitFor();
     await page.evaluate(() => {window.canGenerate = true;});
-    await page.getByRole("button",{name:"Generér uge med AI"}).click();
+    await page.getByRole("button",{name:/Planlæg ugen med AI/}).click();
     await page.getByRole("alert").filter({hasText:"Din madplan er uændret"}).waitFor();
     await page.getByRole("button",{name:"Fortsæt med AI uden billeder"}).click();
     await page.getByText("Ugeplanen er udgivet.").waitFor();
     assert.equal(await page.evaluate(()=>window.generation.source),"provider");
     assert.equal(await page.evaluate(()=>window.generation.withPhotos),false);
-    assert.equal(await page.getByLabel("Opskriftskilde").inputValue(),"library");
-    await page.getByRole("button",{name:"Generér uge",exact:true}).click();
+    await page.getByRole("button",{name:/Planlæg fra biblioteket.*Standard/}).click();
     await page.getByText("Ugeplanen er udgivet.").waitFor();
     assert.deepEqual(await page.evaluate(() => window.generation), {path:"/api/mealplanner/sensor.household_week/week/generate?start=2026-12-05",source:"library",language:"da",expected:[]});
     await page.getByRole("button",{name:"Ingredienser",exact:true}).click();
@@ -357,6 +357,7 @@ test("lost start acknowledgement, panel reopen and a temporary gateway error res
       const hass={...window.home,user:{id:"planner",is_admin:true},states:{[entity]:{state:"0",attributes}},
         fetchWithAuth:async(path)=>{
           const url=new URL(path,location.href);
+          if (url.pathname.endsWith("/planning-ai"))return Response.json({source:"provider",target:"codex",canSelectRecipes:true});
           const id=url.searchParams.get("id");
           if (url.pathname.endsWith("/job-start")) {
             window.starts.push(id);
@@ -381,7 +382,7 @@ test("lost start acknowledgement, panel reopen and a temporary gateway error res
       document.querySelector("mealplanner-week-card").remove();
       window.reopen();
     });
-    await page.getByRole("button",{name:"Generér uge med AI"}).click();
+    await page.getByRole("button",{name:/Planlæg ugen med AI/}).click();
     await page.getByText(/Kontakten er afbrudt/).waitFor();
     await page.evaluate(()=>window.reopen());
     await page.getByText(/Codex i containeren hentede opgaven/).waitFor();
@@ -456,6 +457,45 @@ test("browse past weeks, jump to ISO week 53 and open its scheduled recipe", asy
   } finally {await page.close();}
 });
 
+test("offline setup and planner-only AI choices use the available connection",async()=>{
+  const page=await setup(360);
+  try{
+    await page.evaluate(()=>{
+      const panel=document.createElement(window.panelName);
+      document.querySelector("mealplanner-week-card").replaceWith(panel);
+      window.asPlanner=()=>{
+        panel.hass={...window.home,user:{id:"planner",is_admin:false},fetchWithAuth:async(path,opts)=>{
+          if(path.includes("/permissions"))return Response.json({plan:true,edit:false});
+          if(path.includes("/planning-ai"))return Response.json({source:"local",target:"worker",canSelectRecipes:false});
+          if(path.includes("/job-start")){
+            window.dayJob=JSON.parse(opts.body);
+            return Response.json({id:new URL(path,location.href).searchParams.get("id"),status:"ok",events:[]});
+          }
+          return window.home.fetchWithAuth(path,opts);
+        }};
+      };
+      panel.hass={...window.home,user:{is_admin:true,id:"admin"},fetchWithAuth:async(path,opts)=>{
+        const planningAi={source:null,target:null,canSelectRecipes:false};
+        if(path.includes("/planning-ai"))return Response.json(planningAi);
+        if(path.includes("/connection"))return Response.json({provider:"environment",serverTarget:"none",planningAi});
+        return window.home.fetchWithAuth(path,opts);
+      }};
+    });
+    await page.getByRole("button",{name:"Opsæt AI"}).click();
+    await page.getByLabel("Udbyder").waitFor();
+    assert.equal(await page.getByRole("button",{name:/Planlæg ugen med AI/}).count(),0);
+    await page.evaluate(()=>window.asPlanner());
+    await page.getByRole("button",{name:/Planlæg ugen med AI.*Tilsluttet agent/}).waitFor();
+    await page.getByRole("button",{name:/Vis opskrift/}).click();
+    await page.getByRole("button",{name:"Vælg en anden aftensmad"}).click();
+    const dialog=page.getByRole("dialog");
+    await dialog.getByRole("button",{name:/Find ny ret med AI.*Tilsluttet agent/}).click();
+    await page.waitForFunction(()=>window.dayJob?.action==="day");
+    assert.equal(await page.evaluate(()=>window.dayJob.source),"local");
+    assert.equal(await page.evaluate(()=>window.dayJob.date),"2026-12-05");
+  }finally{await page.close();}
+});
+
 test("Danish workspace configures AI, swaps dates and regenerates just the selected dinner", async () => {
   const page = await setup(390);
   try {
@@ -463,9 +503,11 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
       const panel = document.createElement(window.panelName);
       document.querySelector("mealplanner-week-card").replaceWith(panel);
       const connection = {provider:"environment",serverTarget:"codex",containerOnline:true,version:"initial",model:"",imageModel:"",endpoint:"",hasKey:false};
+      const aiStatus=()=>({source:"provider",target:connection.provider==="environment"?"codex":connection.provider,canSelectRecipes:true});
       window.edits = [];
       panel.hass = {...window.home,language:"en",user:{is_admin:true},fetchWithAuth:async(path,opts)=>{
         const body = opts?.body && JSON.parse(opts.body);
+        if(path.includes("/planning-ai"))return Response.json(aiStatus());
         if(path.includes("/codex-test")) {
           if (opts.method !== "POST" || body.language !== "da") throw Error("Unexpected Codex test request");
           if(window.testedCodex) return Response.json({code:"codex_offline"},{status:503});
@@ -476,7 +518,7 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
           {ok:true,target:"codex",recipe:{name:"Codex-gryde",baseServings:2,ingredients:[{name:"Bønner",quantity:250,unit:"Gram"}],steps:["Servér gryden."]}} : {ok:true,target:connection.provider});
         if(path.includes("/connection")) {
           if(body)Object.assign(connection,{provider:body.provider,model:body.model,endpoint:body.endpoint,hasKey:!!body.apiKey});
-          return Response.json(connection);
+          return Response.json({...connection,planningAi:aiStatus()});
         }
         if(path.includes("/job-start")){
           window.edits.push(body);
@@ -486,13 +528,12 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
         return Response.json({});
       }};
     });
-    await page.getByRole("button",{name:"AI-forbindelse"}).click();
-    await page.getByText("Tilsluttet · bruger dit Codex-login").waitFor();
+    await page.getByRole("button",{name:"AI-forbindelse",exact:true}).click();
+    await page.getByRole("button",{name:/Planlæg ugen med AI.*Codex/}).waitFor();
     await page.getByRole("button",{name:"Test den gemte forbindelse"}).click();
     await page.getByText("Codex-gryde · 2 portioner").click();
     await page.getByText("Servér gryden.").waitFor();
-    await page.getByRole("button",{name:"Brug forbindelsen til madplanen"}).click();
-    assert.equal(await page.getByLabel("Opskriftskilde").inputValue(),"provider");
+    await page.getByText("Opsæt eller skift AI-udbyder").click();
     await page.getByLabel("Udbyder").selectOption("local");
     assert(await page.getByRole("button",{name:"Test den gemte forbindelse"}).isDisabled());
     await page.getByLabel("Serveradresse inkl. /v1").fill("http://server:11434/v1");
@@ -519,12 +560,12 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
     await dialog.getByRole("button",{name:"Byt dage"}).click();
     await page.getByText("Ugeplanen er opdateret.").waitFor();
     await page.getByRole("button",{name:/Redigér søndag/i}).click();
-    await dialog.getByRole("button",{name:"Find en ny ret"}).click();
+    await dialog.getByRole("button",{name:/Vælg ret fra biblioteket/}).click();
     await page.getByText("Ugeplanen er opdateret.").waitFor();
-    await page.getByRole("button",{name:"Generér ugen igen"}).click();
+    await page.getByRole("button",{name:/Planlæg fra biblioteket/}).click();
     assert.equal(await page.evaluate(()=>window.edits.length),2);
     page.once("dialog", d=>d.accept());
-    await page.getByRole("button",{name:"Generér ugen igen"}).click();
+    await page.getByRole("button",{name:/Planlæg fra biblioteket/}).click();
     await page.waitForFunction(()=>window.edits.length===3);
     const edits=await page.evaluate(()=>window.edits);
     assert.deepEqual(edits.map(e=>e.action),["swap","day","week"]);
@@ -532,12 +573,16 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
     assert.equal(edits[1].date,"2026-12-06");
     assert.equal(edits[2].expected.length,2);
     assert.equal(edits[2].language,"da");
-    await page.getByLabel("Opskriftskilde").selectOption("local");
-    await page.getByLabel("Opskriftskilde").selectOption("library");
-    page.once("dialog", d=>d.accept());
-    await page.getByRole("button",{name:"Generér uge med AI"}).click();
+    assert.equal(edits[1].source,"library");
+    await page.getByRole("button",{name:/Redigér søndag/i}).click();
+    await dialog.getByRole("button",{name:/Find ny ret med AI.*Lokal AI-server/}).click();
     await page.waitForFunction(()=>window.edits.length===4);
-    assert.equal(await page.evaluate(()=>window.edits[3].source),"local");
+    assert.equal(await page.evaluate(()=>window.edits[3].source),"provider");
+    assert.equal(await page.evaluate(()=>window.edits[3].date),"2026-12-06");
+    page.once("dialog", d=>d.accept());
+    await page.getByRole("button",{name:/Planlæg ugen med AI/}).click();
+    await page.waitForFunction(()=>window.edits.length===5);
+    assert.equal(await page.evaluate(()=>window.edits[4].source),"provider");
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   } finally {await page.close();}
 });
@@ -698,7 +743,7 @@ test("admin runs a diagnostic week, reads the timeline and downloads its report"
         return Response.json({provider:"environment",serverTarget:"codex",containerOnline:true});
       }};
     });
-    await page.getByRole("button",{name:"AI-forbindelse"}).click();
+    await page.getByRole("button",{name:"AI-forbindelse",exact:true}).click();
     await page.getByRole("button",{name:"Åbn fejlsøgning"}).click();
     await page.getByText("Der er endnu ingen registrerede ugeopgaver.").waitFor();
     await page.getByLabel("Med opskriftskilder og billeder").uncheck();

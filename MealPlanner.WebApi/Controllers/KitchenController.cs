@@ -40,6 +40,9 @@ public sealed class KitchenController(KitchenConfiguration configuration, Planne
     [HttpGet("connection"), Authorize(Policy = "Manage")]
     public Task<object> Connection(CancellationToken ct) => configuration.StatusAsync(ct);
 
+    [HttpGet("planning-ai"), Authorize(Policy = "Plan")]
+    public Task<PlanningAi> PlanningAi(CancellationToken ct) => configuration.PlanningAiAsync(ct);
+
     [HttpPut("connection"), Authorize(Policy = "Manage")]
     public Task<object> Configure(ConnectionInput input, CancellationToken ct) => configuration.SaveAsync(input, ct);
 
@@ -47,35 +50,38 @@ public sealed class KitchenController(KitchenConfiguration configuration, Planne
     public async Task<IActionResult> Test([FromServices] AiKitchen ai, [FromServices] LocalKitchenAgent agent,
         [FromServices] SettingsService settings, [FromQuery] string? language, CancellationToken ct)
     {
-        var target = await configuration.SavedTargetAsync(ct);
-        if (target == "codex")
+        var target = (await configuration.PlanningAiAsync(ct)).Target;
+        if (target is "codex" or "worker")
         {
-            try { return Ok(new { ok = true, target, recipe = await TestContainerCodex(agent, settings, language, ct) }); }
+            try { return Ok(new { ok = true, target, recipe = await TestWorker(agent, settings, language, target == "codex", ct) }); }
             catch (PlannerException ex)
             {
                 return Problem(statusCode: ex.Status, title: ex.Message, extensions: new Dictionary<string, object?> { ["target"] = target });
             }
         }
-        if (target == "none")
+        if (target is null)
             throw new PlannerException(503, "Kør mealplanner codex setup i containeren, eller gem en AI-udbyder her.");
         await ai.VerifyAsync(ct);
         return Ok(new { ok = true, target });
     }
 
     [HttpPost("connection/test-codex"), Authorize(Policy = "Manage")]
-    public async Task<RecipeInput> TestContainerCodex([FromServices] LocalKitchenAgent agent,
-        [FromServices] SettingsService settings, [FromQuery] string? language, CancellationToken ct)
+    public Task<RecipeInput> TestContainerCodex([FromServices] LocalKitchenAgent agent,
+        [FromServices] SettingsService settings, [FromQuery] string? language, CancellationToken ct) =>
+        TestWorker(agent, settings, language, true, ct);
+
+    private async Task<RecipeInput> TestWorker(LocalKitchenAgent agent, SettingsService settings, string? language, bool containerOnly, CancellationToken ct)
     {
         var household = await settings.ReadAsync(ct);
-        trace.Id = journal.Begin(settings.Today(household), "probe", "container", false);
+        trace.Id = journal.Begin(settings.Today(household), "probe", containerOnly ? "container" : "local", false);
         try
         {
             var prompt = DinnerPrompt.Build(settings.Today(household), household, language, days: 1);
-            var result = await agent.TryGenerateAsync(prompt, ct, days: 1, containerCodexOnly: true, waitForWorker: true, activity: trace)
-                ?? throw new PlannerException(503, "Containerens Codex-agent er offline. Kør mealplanner codex setup i containeren.", "local_agent");
+            var result = await agent.TryGenerateAsync(prompt, ct, days: 1, containerCodexOnly: containerOnly, waitForWorker: true, activity: trace)
+                ?? throw new PlannerException(503, "Agenten er offline. Kontrollér forbindelsen.", "local_agent");
             trace.Step("validate");
             if (result.Recipes is not [RecipeInput recipe] || !TryValidateModel(recipe))
-                throw new PlannerException(502, "Codex-agenten returnerede en ufuldstændig opskrift.");
+                throw new PlannerException(502, "Agenten returnerede en ufuldstændig opskrift.");
             trace.End();
             return recipe;
         }

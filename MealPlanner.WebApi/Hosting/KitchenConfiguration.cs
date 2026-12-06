@@ -13,13 +13,28 @@ public sealed record ConnectionInput(Guid Version, string Provider, [MaxLength(2
     [MaxLength(2000)] string Endpoint, [MaxLength(8192)] string? ApiKey = null, bool ClearKey = false,
     [MaxLength(200)] string ImageModel = "", bool? ScheduledAi = null);
 
+public sealed record PlanningAi(string? Source, string? Target, bool CanSelectRecipes);
+
 public sealed class KitchenConfiguration(PlannerDbContext db, IDataProtectionProvider protection,
     IHttpClientFactory clients, LocalKitchenAgent worker, AiOptions defaults, IConfiguration config)
 {
     private readonly IDataProtector keys = protection.CreateProtector("MealPlanner.KitchenConnection.v1");
-    private string ServerTarget => worker.ContainerConfigured ? "codex" :
+    private string ServerTarget => worker.ContainerOnline ? "codex" :
         !string.IsNullOrWhiteSpace(defaults.ClaudeKey) && !string.IsNullOrWhiteSpace(defaults.ClaudeModel) ? "anthropic" :
-        !string.IsNullOrWhiteSpace(defaults.Key) && !string.IsNullOrWhiteSpace(defaults.TextModel) ? "openai" : "none";
+        !string.IsNullOrWhiteSpace(defaults.Key) && !string.IsNullOrWhiteSpace(defaults.TextModel) ? "openai" :
+        worker.ContainerConfigured ? "codex" : "none";
+
+    private PlanningAi ForPlanning(string provider)
+    {
+        var target = provider == "environment" ? ServerTarget : provider;
+        if (target == "codex" && worker.ContainerOnline)
+            return new("provider", target, worker.ContainerSupportsJson);
+        if (target is "openai" or "anthropic" or "local") return new("provider", target, true);
+        return worker.Online ? new("local", "worker", false) : new(null, null, false);
+    }
+
+    public async Task<PlanningAi> PlanningAiAsync(CancellationToken ct) =>
+        ForPlanning(await db.KitchenConnections.Select(c => c.Provider).SingleAsync(ct));
 
     public async Task<string> SavedTargetAsync(CancellationToken ct)
     {
@@ -33,7 +48,7 @@ public sealed class KitchenConfiguration(PlannerDbContext db, IDataProtectionPro
         return new { row.Provider, row.Model, row.ImageModel, row.Endpoint, row.Version, hasKey = row.ProtectedKey is not null,
             scheduledAi = row.ScheduledAi ?? config.GetValue<bool>("OpenAI:UseForScheduledPlans"),
             workerOnline = worker.Online, containerOnline = worker.ContainerOnline, containerBusy = worker.ContainerBusy, serverTarget = ServerTarget,
-            environmentConfigured = ServerTarget != "none" };
+            environmentConfigured = ServerTarget != "none", planningAi = ForPlanning(row.Provider) };
     }
 
     public async Task<object> SaveAsync(ConnectionInput input, CancellationToken ct)

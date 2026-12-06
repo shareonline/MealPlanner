@@ -92,7 +92,7 @@ class WeekView(HomeAssistantView):
 
     async def _handle(self, request, entity_id, action, write):
         if action not in (("job-start", "diagnostic-week", "generate", "edit", "meal-update", "meal-remove", "weights", "household", "connection", "connection-test", "codex-test", "members", "member-token", "worker", "manage")
-                          if write else ("job-status", "diagnostics", "calendar", "ingredients", "weights", "search", "recipe", "permissions", "household", "connection", "members")):
+                          if write else ("job-status", "diagnostics", "calendar", "ingredients", "weights", "search", "recipe", "permissions", "planning-ai", "household", "connection", "members")):
             raise web.HTTPNotFound
         user = request[KEY_HASS_USER]
         admin_action = action in ("diagnostics", "diagnostic-week", "connection", "connection-test", "codex-test", "members", "member-token", "worker")
@@ -115,6 +115,8 @@ class WeekView(HomeAssistantView):
             if action == "permissions":
                 result = await client.request("GET", "kitchen/permissions")
                 result["admin"] = user.is_admin and result.get("admin") is True
+            elif action == "planning-ai":
+                result = await client.request("GET", "kitchen/planning-ai")
             elif action in ("job-start", "job-status"):
                 job_id = UUID(request.query["id"])
                 result = await client.request("POST" if write else "GET", f"weeks/{start}/jobs/{job_id}",

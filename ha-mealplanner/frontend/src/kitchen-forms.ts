@@ -4,7 +4,19 @@ import {prettyDate} from "./model";
 import {version} from "../../../custom_components/mealplanner/manifest.json";
 
 export type Translate = (danish:string, english:string) => string;
+export interface PlanningAi {source:"provider"|"local"|null;target:"codex"|"worker"|"openai"|"anthropic"|"local"|null;canSelectRecipes:boolean}
+export function aiName(target:PlanningAi["target"],tr:Translate){
+  switch(target){
+    case "codex":return tr("Codex på serveren","Server Codex");
+    case "worker":return tr("Tilsluttet agent","Connected worker");
+    case "anthropic":return "Claude";
+    case "openai":return "OpenAI";
+    case "local":return tr("Lokal AI-server","Local AI server");
+    default:return tr("Ingen AI tilsluttet","No AI connected");
+  }
+}
 export interface Connection {
+  planningAi?:PlanningAi;
   provider:string; version:string; model:string; imageModel:string; scheduledAi:boolean; endpoint:string; hasKey:boolean; serverTarget?:string; containerOnline:boolean; containerBusy?:boolean; workerOnline:boolean
 }
 export interface Member {id:string; name:string; role?:string; hasToken?:boolean}
@@ -32,6 +44,11 @@ export function aiForm(c:Connection, provider:string, tr:Translate, actions:Conn
   const same = c.provider === provider;
   const server = provider === "environment";
   return html`<section class="ai-settings"><h3>${tr("AI-forbindelse","AI connection")}</h3>
+    ${c.planningAi?html`<p class="ai-summary"><ha-icon icon="mdi:robot-outline" aria-hidden="true"></ha-icon>
+      <strong>${aiName(c.planningAi.target,tr)}</strong><small>${c.planningAi.source?
+        tr("Brug AI-knappen ved ugen eller dagen. Biblioteket er standard.","Use the AI button for a week or day. The library is the default."):
+        tr("Vælg en udbyder, eller forbind en agent til serveren.","Choose a provider or connect a worker to the server.")}</small></p>`:nothing}
+    <details ?open=${!c.planningAi?.source}><summary>${tr("Opsæt eller skift AI-udbyder","Set up or change AI provider")}</summary>
     <form @input=${actions.edit} @change=${actions.edit} @submit=${(e:SubmitEvent) => {
       const fields = formValues(e);
       actions.save({version:c.version, provider, model:fields.model || "", endpoint:fields.endpoint || "",
@@ -39,7 +56,7 @@ export function aiForm(c:Connection, provider:string, tr:Translate, actions:Conn
     }}>
     <fieldset class="detail-form" ?disabled=${actions.busy}>
     <label>${tr("Udbyder","Provider")}<select @change=${(e:Event)=>actions.change((e.target as HTMLSelectElement).value)}>
-      ${[["environment",tr("Serverens opsætning","Server configuration")],["openai","OpenAI"],["anthropic","Anthropic (Claude)"],
+      ${[["environment",tr("Brug serverens AI automatisk","Use server AI automatically")],["openai","OpenAI"],["anthropic","Anthropic (Claude)"],
         ["local",tr("Lokal AI-server (OpenAI-kompatibel)","Local AI server (OpenAI compatible)")]].map(([v,n])=>
         html`<option value=${v} ?selected=${provider===v}>${n}</option>`)}</select></label>
     ${server ? html`<div class="server-status">${c.serverTarget === "codex" ? html`<strong>${tr("Codex i containeren","Codex in the container")}</strong>
@@ -56,9 +73,9 @@ export function aiForm(c:Connection, provider:string, tr:Translate, actions:Conn
         ?required=${provider !== "local" && !(same && c.hasKey)}></label>
       ${provider==="local" && same && c.hasKey ? html`<label><input type="checkbox" name="clear">${tr("Fjern gemt nøgle","Remove saved key")}</label>` : nothing}`}
     <label class="check-row"><input type="checkbox" name="scheduledAi" .checked=${c.scheduledAi}><span>${tr("Lad AI vælge retter ved automatisk planlægning","Let AI choose dishes for scheduled plans")}<small>${tr("Tidsplanen kan slås til under Husstand.","Enable the schedule under Household.")}</small></span></label>
-    <div class="actions"><button type="button" class="primary" ?disabled=${actions.dirty || (server && !c.serverTarget)} @click=${()=>actions.test(false)}>${actions.testing==="saved" ? tr("Tester forbindelsen…","Testing connection…") : tr("Test den gemte forbindelse","Test saved connection")}</button>
-    <button ?disabled=${!actions.dirty}>${tr("Gem AI-forbindelse","Save AI connection")}</button></div>
-    ${actions.dirty ? html`<small>${tr("Gem ændringerne for at teste dem.","Save your changes to test them.")}</small>` : nothing}</fieldset></form>
+    <button class="primary" ?disabled=${!actions.dirty}>${tr("Gem AI-forbindelse","Save AI connection")}</button>
+    ${actions.dirty ? html`<small>${tr("Gem ændringerne for at teste dem.","Save your changes to test them.")}</small>` : nothing}</fieldset></form></details>
+    <button type="button" ?disabled=${actions.busy || actions.dirty || (c.planningAi?!c.planningAi.source:(server && (!c.serverTarget || c.serverTarget==="none")))} @click=${()=>actions.test(false)}>${actions.testing==="saved" ? tr("Tester forbindelsen…","Testing connection…") : tr("Test den gemte forbindelse","Test saved connection")}</button>
     ${actions.feedback}
     <details class="agent-options"><summary>${tr("Agentopsætning og nøgler","Agent setup and keys")}</summary>
     <p>${c.workerOnline ? tr("MealPlanner har kontakt med en lokal agent.","A local agent has checked in.") : tr("MealPlanner venter på kontakt fra en lokal agent.","Waiting for a local agent to check in.")}</p>

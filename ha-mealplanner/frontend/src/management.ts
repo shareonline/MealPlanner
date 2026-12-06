@@ -25,9 +25,10 @@ const blankRecipe=():Detail=>({recipe:{id:"",version:"",name:"",description:"",b
   ingredients:[{name:"",quantity:1,unit:"Piece"}],steps:[""]});
 
 class Management extends LitElement {
-  static properties = {language:{attribute:false}, edit:{type:Boolean}, call:{attribute:false}, group:{state:true},
+  static properties = {language:{attribute:false}, edit:{type:Boolean}, draftAi:{type:Boolean}, call:{attribute:false}, group:{state:true},
     page:{state:true}, list:{state:true}, detail:{state:true}, menu:{state:true}, busy:{state:true}, message:{state:true}, checks:{state:true},stats:{state:true}};
   language="da"; edit=false; call!:Api;
+  draftAi=false;
   scheduled?:ScheduledEditor;
   private reference?:Reference;
   private beforeProposal?:Detail;
@@ -296,11 +297,13 @@ class Management extends LitElement {
         const startDate=String(f.get("from")),end=String(f.get("to"));if(end<startDate)throw Error(tr("Slutdato skal følge startdato.","Check the date range."));
         if((e.submitter as HTMLButtonElement)?.value==="stats"){this.stats=await this.api("GET","mealplans/statistics",{params:{from:startDate,to:end}});return;}
         const days=Math.round((Date.parse(end)-Date.parse(startDate))/86400000)+1;
-        const p=await this.api<Item>("POST","mealplans/generate",{body:{startDate,days,reuseLeftovers:f.has("leftovers"),useAi:f.has("ai"),budgetDkk:f.get("budget")?Number(f.get("budget")):null}});await this.open(p);await this.load();
+        const p=await this.api<Item>("POST","mealplans/generate",{body:{startDate,days,reuseLeftovers:f.has("leftovers"),useAi:(e.submitter as HTMLButtonElement)?.value==="ai",budgetDkk:f.get("budget")?Number(f.get("budget")):null}});await this.open(p);await this.load();
       });}}><label>${tr("Fra","From")}<input name="from" type="date" required .value=${today}></label><label>${tr("Til","To")}<input name="to" type="date" required .value=${addDays(today,6)}></label>
       <label>${tr("Budget (kr.)","Budget (DKK)")}<input name="budget" type="number" step=".01" min="0"></label>
-      <label><input name="leftovers" type="checkbox">${tr("Brug rester","Use leftovers")}</label><label><input name="ai" type="checkbox">${tr("Lad AI vælge","Use AI selection")}</label>
-      <button value="draft">${tr("Generér udkast","Generate draft")}</button><button value="stats">${tr("Vis statistik","Show statistics")}</button></form>
+      <label><input name="leftovers" type="checkbox">${tr("Brug rester","Use leftovers")}</label>
+      <button value="draft" class="primary">${tr("Lav udkast fra biblioteket","Create draft from library")}</button>
+      ${this.draftAi?html`<button value="ai"><ha-icon aria-hidden="true" icon="mdi:robot-outline"></ha-icon> ${tr("Lad AI vælge fra biblioteket","Let AI pick from the library")}</button>`:nothing}
+      <button value="stats">${tr("Vis statistik","Show statistics")}</button></form>
       ${this.stats?html`<p>${this.stats.meals} ${tr("måltider","meals")} · ${this.stats.servings} ${tr("portioner","servings")} · ${this.stats.averageCaloriesPerServing??"–"} kcal · ${this.stats.estimatedCostDkk??"–"} kr.</p>`:nothing}`}
       <div class="results" role="region" tabindex="-1" aria-label=${tr("Resultater","Results")}>${this.list?.items.map(i=>html`<div class="result"><button @click=${()=>void this.run(()=>this.open(i))}>${i.name||[i.startDate,i.endDate].join(" – ")} ${i.status==="Draft"?tr("· Udkast","· Draft"):""}
         ${rec?html`<small>${[i.favorite?tr("★ Favorit","★ Favorite"):"",i.isStandard?tr("Standardopskrift","Standard recipe"):""].filter(Boolean).join(" · ")}</small>`:nothing}</button>
@@ -312,8 +315,8 @@ class Management extends LitElement {
   }
 }
 if(!customElements.get(managementName))customElements.define(managementName,Management);
-export function managementView(language:string,edit:boolean,call:Api,avoidRecipe:(name:string)=>Promise<void>) {
-  return staticHtml`<${managementTag} .language=${language} .edit=${edit} .call=${call} .avoidRecipe=${avoidRecipe}></${managementTag}>`;
+export function managementView(language:string,edit:boolean,draftAi:boolean,call:Api,avoidRecipe:(name:string)=>Promise<void>) {
+  return staticHtml`<${managementTag} .language=${language} .edit=${edit} .draftAi=${draftAi} .call=${call} .avoidRecipe=${avoidRecipe}></${managementTag}>`;
 }
 export function scheduledEditor(language:string,call:Api,scheduled:ScheduledEditor){
   return staticHtml`<${managementTag} .language=${language} .edit=${true} .call=${call} .scheduled=${scheduled}></${managementTag}>`;

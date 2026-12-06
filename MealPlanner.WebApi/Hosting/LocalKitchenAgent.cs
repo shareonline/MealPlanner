@@ -26,6 +26,7 @@ public sealed class LocalKitchenAgent(TimeProvider clock)
     private bool Recent(DateTimeOffset contact) => contact != default && clock.GetUtcNow() - contact <= TimeSpan.FromSeconds(30);
     public bool Online { get { lock (gate) return Recent(seen); } }
     public bool ContainerOnline { get { lock (gate) return Recent(containerCodexSeen); } }
+    public bool ContainerSupportsJson { get { lock (gate) return Recent(jsonWorkerSeen); } }
     public bool ContainerBusy { get { lock (gate) return active is { ClaimedByContainer: true } p && !p.Result.Task.IsCompleted; } }
     public bool ContainerConfigured
     {

@@ -68,11 +68,25 @@ public sealed class KitchenWorkflowTests(ApiFixture api) : IClassFixture<ApiFixt
     {
         var ct=TestContext.Current.CancellationToken;
         const string config="/api/kitchen/connection";
+        const string planningAi="/api/kitchen/planning-ai";
+        Assert.Equal(HttpStatusCode.Forbidden,(await api.Reader.GetAsync(planningAi,ct)).StatusCode);
+        Assert.Null((await api.Admin.GetFromJsonAsync<JsonObject>(planningAi,ct))!["source"]);
+        api.Agent.Claim(false);
+        var worker=await api.Admin.GetFromJsonAsync<JsonObject>(planningAi,ct);
+        Assert.Equal("local",(string?)worker!["source"]);
+        Assert.Equal("worker",(string?)worker["target"]);
+        api.Agent.Claim(true,false);
+        var container=await api.Admin.GetFromJsonAsync<JsonObject>(planningAi,ct);
+        Assert.Equal("codex",(string?)container!["target"]);
+        Assert.False((bool)container["canSelectRecipes"]!);
+        api.Agent.Claim(true,true);
+        Assert.True((bool)(await api.Admin.GetFromJsonAsync<JsonObject>(planningAi,ct))!["canSelectRecipes"]!);
         var initial=await api.Admin.GetFromJsonAsync<JsonObject>(config,ct);
         var input=new {provider="openai",model="test-model",endpoint="",apiKey="fake-ephemeral-provider-secret",version=(string)initial!["version"]!};
         var response=(await api.Admin.PutAsJsonAsync(config,input,ct)).EnsureSuccessStatusCode();
         var saved=await response.Content.ReadFromJsonAsync<JsonObject>(ct);
         Assert.True((bool)saved!["hasKey"]!);
+        Assert.Equal("openai",(string?)saved["planningAi"]!["target"]);
         Assert.DoesNotContain(input.apiKey,saved.ToJsonString());
         Assert.Equal(HttpStatusCode.Conflict,(await api.Admin.PutAsJsonAsync(config,input,ct)).StatusCode);
         var local=await api.Admin.PutAsJsonAsync(config,new {provider="local",model="local-model",endpoint="http://localhost:11434/v1", version=(string)saved["version"]!},ct);
@@ -91,6 +105,10 @@ public sealed class KitchenWorkflowTests(ApiFixture api) : IClassFixture<ApiFixt
         var permissions=await (await AsMember("/api/kitchen/permissions")).Content.ReadFromJsonAsync<JsonObject>(ct);
         Assert.True((bool)permissions!["plan"]!);Assert.False((bool)permissions["edit"]!);
         Assert.Equal(HttpStatusCode.Forbidden,(await AsMember(config)).StatusCode);
+        var choice=await (await AsMember(planningAi)).Content.ReadFromJsonAsync<JsonObject>(ct);
+        Assert.Equal("provider",(string?)choice!["source"]);
+        Assert.Equal("local",(string?)choice["target"]);
+        Assert.Equal(3,choice.Count);
         (await api.Admin.PutAsJsonAsync(member,new {name="Test",role="Reader"},ct)).EnsureSuccessStatusCode();
         permissions=await (await AsMember("/api/kitchen/permissions")).Content.ReadFromJsonAsync<JsonObject>(ct);
         Assert.False((bool)permissions!["plan"]!);

@@ -6,8 +6,8 @@ import {calendarTag, diagnosticsTag, workspaceName} from "./elements";
 import {guard} from "lit/directives/guard.js";
 import type {PropertyValues} from "lit";
 import {addDays, isoWeek, planningWeek, label, number, prettyDate, words} from "./model";
-import {aiForm, householdForm, usersForm} from "./kitchen-forms";
-import type {Connection, Household, Member, Membership} from "./kitchen-forms";
+import {aiForm, aiName, householdForm, usersForm} from "./kitchen-forms";
+import type {Connection, Household, Member, Membership, PlanningAi} from "./kitchen-forms";
 import {managementView} from "./management";
 import type {Hass, Meal, RecipeSource, Week} from "./model";
 import {photoCredit} from "./photo";
@@ -38,7 +38,7 @@ function slot(m:Meal) {
 class MealPlannerWorkspace extends LitElement {
   static properties = {hass:{attribute:false}, entity:{attribute:false}, heading:{attribute:false},
     diagnosticsOpen:{state:true},selectedStart:{state:true}, selectedWeek:{state:true}, pickingWeek:{state:true}, section:{state:true}, busy:{state:true},
-    message:{state:true}, error:{state:true}, items:{state:true}, weights:{state:true}, source:{state:true},
+    message:{state:true}, error:{state:true}, items:{state:true}, weights:{state:true}, planningAi:{state:true}, aiStatusFailed:{state:true},
     rights:{state:true}, day:{state:true}, copyChoice:{state:true}, copyDate:{state:true}, provider:{state:true}, connectionDirty:{state:true}};
   hass!: Hass;
   entity!: string;
@@ -53,8 +53,11 @@ class MealPlannerWorkspace extends LitElement {
   private items?: Ingredient[];
   private weights?: number[];
   private version = "";
-  private source = "library";
-  private preferredAi = "provider";
+  private planningAi?:PlanningAi;
+  private aiStatusFailed=false;
+  private aiContext="";
+  private aiRequest=0;
+  private aiChecked=0;
   private generating = false;
   private trackingKey = "";
   private diagnosticsOpen = false;
@@ -74,7 +77,6 @@ class MealPlannerWorkspace extends LitElement {
   private refreshingStatus = false;
   private connectionDirty = false;
   private testing?: "saved"|"container";
-  private savedTestPassed = false;
   private testRecipe?: TestRecipe;
   private household?:Household;
   private membership?:Membership;
@@ -101,9 +103,15 @@ class MealPlannerWorkspace extends LitElement {
     .tools button[aria-pressed=true] {background:color-mix(in srgb,var(--accent) 15%,var(--paper));color:var(--accent)}
     button:hover:not(:disabled) {border-color:var(--accent)}
     .controls {margin:0 0 12px;padding:12px;border:1px solid var(--line);border-radius:var(--ha-card-border-radius,16px);background:var(--paper)}
-    .generate {display:flex;align-items:end;gap:8px;padding:2px 2px 12px;margin-bottom:8px;border-bottom:1px solid var(--line)}
-    .generate label {flex:1;min-width:0;font-size:.84em;color:var(--secondary-text-color);font-weight:550}
-    .generate select {width:100%;font-size:1rem}
+    .generate {padding:2px 2px 12px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+    .renew-title {margin:0 0 8px;font-size:1rem}.renew-options {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:8px}
+    .renew-options button {display:flex;gap:10px;align-items:center;text-align:start;padding:9px 12px;min-height:52px;line-height:1.3}
+    .renew-options strong,.renew-options small {display:block}.renew-options small {font-size:.8rem;font-weight:400;margin-top:3px}
+    .renew-options button:not(.primary) ha-icon,.ai-summary ha-icon {color:var(--accent)}
+    .ai-summary small {display:block;color:var(--secondary-text-color)}.ai-summary ha-icon {margin-inline-end:6px}
+    .day-renew {width:min(420px,90vw);box-sizing:border-box}.day-renew .renew-options {grid-template-columns:1fr}
+    .day-renew .day-move {border-top:1px solid var(--line);margin-top:16px;padding-top:12px}
+    .day-renew .day-close {margin-top:12px}
     .tools {display:flex;flex-wrap:wrap;gap:4px}
     .tools button {flex:1 1 auto;padding:6px;border-color:transparent;display:flex;align-items:center;justify-content:center;gap:5px;font-size:.9em}
     ha-icon {--mdc-icon-size:18px}
@@ -142,14 +150,12 @@ class MealPlannerWorkspace extends LitElement {
     .workspace {display:grid;grid-template-columns:minmax(0,1fr);align-items:start}
     .workspace>* {min-width:0}
     @container (max-width:560px) {
-      .generate {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
-      .generate label {grid-column:1/-1}.generate button {padding-inline:6px}
       .tools {display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}
       .tools button {min-height:44px;justify-content:start;text-align:start}
     }
     @container (min-width:1160px) {
       .workspace.overview {grid-template-columns:clamp(250px,17%,330px) minmax(0,1fr);gap:clamp(18px,2cqi,38px)}
-      .overview .generate,.overview .tools {display:grid;grid-template-columns:minmax(0,1fr)}
+      .overview .renew-options,.overview .tools {display:grid;grid-template-columns:minmax(0,1fr)}
       .overview .controls {padding:16px}.overview .tools button {justify-content:start;padding-inline:12px}
       .overview .generate {padding-bottom:16px}.overview nav {width:100%;justify-content:space-between}
     }
@@ -166,11 +172,15 @@ class MealPlannerWorkspace extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.requestUpdate();
-    this.statusTimer = window.setInterval(() => void this.refreshAgentStatus(), 10000);
+    this.statusTimer = window.setInterval(() => {
+      if(!document.hidden && this.aiContext && Date.now()-this.aiChecked>=30000)void this.refreshPlanningAi();
+      void this.refreshAgentStatus();
+    }, 10000);
   }
 
   disconnectedCallback() {
     window.clearInterval(this.statusTimer);
+    this.aiContext="";this.aiRequest++;
     this.run++;
     this.busy=false; this.generating=false; this.trackingKey="";
     super.disconnectedCallback();
@@ -183,7 +193,7 @@ class MealPlannerWorkspace extends LitElement {
     try {
       const status = await this.api<Connection>("connection");
       if (this.connection === current && this.section === "connection" && this.isConnected) {
-        this.connection = {...current, containerOnline:status.containerOnline, containerBusy:status.containerBusy,
+        this.connection = {...current, planningAi:status.planningAi, containerOnline:status.containerOnline, containerBusy:status.containerBusy,
           workerOnline:status.workerOnline, serverTarget:status.serverTarget};
         this.requestUpdate();
       }
@@ -191,20 +201,28 @@ class MealPlannerWorkspace extends LitElement {
     finally { this.refreshingStatus = false; }
   }
 
+  private async refreshPlanningAi(){
+    const request=++this.aiRequest;
+    this.aiStatusFailed=false;
+    this.aiChecked=Date.now();
+    try{
+      const status=await this.api<PlanningAi>("planning-ai");
+      if(request!==this.aiRequest)return;
+      if(!status || ![null,"local","provider"].includes(status.source))throw new Error();
+      this.planningAi=status;
+    }catch{if(request===this.aiRequest){this.planningAi=undefined;this.aiStatusFailed=true;}}
+  }
+
   protected willUpdate(changed: PropertyValues) {
     this.toggleAttribute("dark", !!this.hass?.themes?.darkMode);
-    if (changed.has("entity")) {
-      const last = localStorage.getItem("mealplanner-source-" + this.entity);
-      this.source = "library";
-      this.preferredAi = last && ["local","provider","auto"].includes(last) ? last : "provider";
-    }
     const old = changed.get("hass") as Hass | undefined;
-    if (changed.has("entity") || (old && old.states[this.entity]?.attributes.start_date !== this.week?.start_date)) {
+    if (changed.has("entity") || (old && (old.states[this.entity]?.attributes.start_date !== this.week?.start_date ||
+        old.user?.id!==this.hass.user?.id || old.user?.is_admin!==this.hass.user?.is_admin))) {
       this.run++; this.trackingKey="";
       this.testing = undefined; this.testRecipe = undefined; this.generating = false;
       this.selectedStart = undefined; this.selectedWeek = undefined; this.pickingWeek = false;
       this.day = undefined; this.section = undefined; this.message = ""; this.busy = false;
-      this.copyChoice = undefined;
+      this.copyChoice = undefined;this.connection=undefined;this.personalKey="";this.diagnosticsOpen=false;
     }
     if (this.start && !this.hass.user?.is_admin) {
       const key = this.entity + this.start + (this.hass.user?.id || "");
@@ -216,6 +234,11 @@ class MealPlannerWorkspace extends LitElement {
         }).catch(()=>{});
       }
     } else this.permissionsFor = "";
+    const key=this.start && (this.hass.user?.is_admin || this.rights.plan)?this.entity+"|"+(this.hass.user?.id||"admin"):"";
+    if(key!==this.aiContext){
+      this.aiContext=key;this.aiRequest++;this.planningAi=undefined;this.aiStatusFailed=false;
+      if(key)void this.refreshPlanningAi();
+    }
   }
 
   private async api<T>(action: string, body?: unknown, params:Record<string,string> = {}): Promise<T> {
@@ -287,7 +310,7 @@ class MealPlannerWorkspace extends LitElement {
     this.section = section; this.items = undefined; this.weights = undefined; this.personalKey = "";
     this.household = undefined; this.connection = undefined; this.membership = undefined;
     this.testRecipe = undefined;
-    this.connectionDirty = false; this.savedTestPassed = false;
+    this.connectionDirty = false;
     if (section === "search" || section === "manage") {this.message = ""; return;}
     void this.perform(async id => {
       if (section === "settings") {
@@ -296,7 +319,7 @@ class MealPlannerWorkspace extends LitElement {
       } else if (section === "household") {
         const data = await this.api<Household>(section); if (id === this.run) this.household = data;
       } else if (section === "connection") {
-        const data = await this.api<Connection>(section); if (id === this.run) {this.connection=data; this.provider=data.provider;}
+        const data = await this.api<Connection>(section); if (id === this.run) {this.connection=data; this.provider=data.provider;this.applyConnectionStatus(data);}
       } else if (section === "members") {
         const data = await this.api<Membership>(section); if (id === this.run) this.membership=data;
       } else {
@@ -308,7 +331,8 @@ class MealPlannerWorkspace extends LitElement {
   private generate(source:string) {
     const data = this.selectedStart ? this.selectedWeek : this.week;
     if (data?.meals?.length) {
-      if (window.confirm(this.tr("Erstat aftensmaden på alle syv dage i den viste uge?","Replace dinner on all seven days of this week?"))) this.editWeek("week",undefined,source);
+      const origin=source==="library"?this.tr("biblioteket","the library"):aiName(this.planningAi?.target??null,this.tr);
+      if (window.confirm(this.tr(`Erstat ugens aftensmåltider med retter fra ${origin}?`,`Replace this week’s dinners with dishes from ${origin}?`))) this.editWeek("week",undefined,source);
       return;
     }
     this.generating = true;
@@ -380,7 +404,7 @@ class MealPlannerWorkspace extends LitElement {
       throw Error(reason+(cause?.count ? " "+cause.count : "")+" · "+job.id.slice(0,8));
     }
   }
-  private editWeek(action:"swap"|"day"|"week", target?:string, source=this.source) {
+  private editWeek(action:"swap"|"day"|"week", target?:string, source="library") {
     const data = this.selectedStart ? this.selectedWeek : this.week;
     if (!data) return;
     const date = this.day;
@@ -475,24 +499,47 @@ class MealPlannerWorkspace extends LitElement {
     await this.updateComplete;
     this.shadowRoot?.querySelector("dialog")?.showModal();
   }
+  private renewalActions(scope:"day"|"week"){
+    const tr=this.tr, day=scope==="day", ai=this.planningAi;
+    const source=ai?.source;
+    const renew=(source:string)=>day?this.editWeek("day",undefined,source):this.generate(source);
+    return html`<div class="renew-options">
+      <button type="button" class="primary" ?disabled=${this.busy} @click=${()=>renew("library")}>
+        <ha-icon aria-hidden="true" icon="mdi:book-open-page-variant-outline"></ha-icon>
+        <span><strong>${day?tr("Vælg ret fra biblioteket","Pick dinner from library"):tr("Planlæg fra biblioteket","Plan from library")}</strong>
+        <small>${tr("Standard · gemte opskrifter","Default · saved recipes")}</small></span></button>
+      ${source?html`<button type="button" ?disabled=${this.busy} @click=${()=>renew(source)}>
+        <ha-icon aria-hidden="true" icon="mdi:robot-outline"></ha-icon><span><strong>${day?tr("Find ny ret med AI","Find dinner with AI"):tr("Planlæg ugen med AI","Plan week with AI")}</strong>
+        <small>${aiName(ai.target,tr)}</small></span></button>`:!ai?(this.aiStatusFailed?html`
+          <button type="button" @click=${()=>this.refreshPlanningAi()}>${tr("Tjek AI-forbindelsen igen","Check AI connection again")}</button>`:
+          html`<small role="status">${tr("Tjekker AI-forbindelsen…","Checking AI connection…")}</small>`):this.hass.user?.is_admin?html`
+        <button type="button" ?disabled=${this.busy} @click=${()=>{this.day=undefined;if(this.section!=="connection")this.open("connection");}}>
+          <ha-icon aria-hidden="true" icon="mdi:robot-outline"></ha-icon><span>${tr("Opsæt AI","Set up AI")}</span></button>`:
+        html`<small>${tr("En administrator kan tilslutte AI.","An administrator can connect AI.")}</small>`}
+    </div>`;
+  }
   private dayMenu(data:Week) {
     const day = this.day!;
     const name = (d:string)=>prettyDate(d,this.hass.language,{weekday:"long",day:"numeric",month:"short"});
-    return html`<dialog aria-labelledby="selected-day" @close=${()=>{this.day=undefined;}}>
+    return html`<dialog class="day-renew" aria-labelledby="selected-day" @close=${()=>{this.day=undefined;}}>
       <h3 id="selected-day">${name(day)}</h3><p>${data.meals.filter(m=>m.date===day).map(m=>m.name).join(" · ") || this.t.unplanned}</p>
-      <form @submit=${(e:SubmitEvent)=>{e.preventDefault();this.editWeek("swap",String(new FormData(e.target as HTMLFormElement).get("target")));}}>
-      <button type="button" class="primary" @click=${()=>this.editWeek("day")}>${this.tr("Find en ny ret","Find a new dinner")}</button>
-      ${data.meals.some(m=>m.date===day) ? html`<label>${this.tr("Flyt eller byt med","Move or swap with")}
+      <h4 class="renew-title">${this.tr("Vælg aftensmad","Choose dinner")}</h4>${this.renewalActions("day")}
+      ${data.meals.some(m=>m.date===day) ? html`<form class="day-move" @submit=${(e:SubmitEvent)=>{e.preventDefault();this.editWeek("swap",String(new FormData(e.target as HTMLFormElement).get("target")));}}>
+        <label>${this.tr("Flyt eller byt med","Move or swap with")}
         <select name="target">${Array.from({length:7},(_,i)=>addDays(this.start,i)).filter(d=>d!==day).map(d=>
           html`<option value=${d}>${name(d)} · ${data.meals.find(m=>m.date===d && m.type==="Dinner")?.name || this.t.unplanned}</option>`)}</select></label>
-        <button>${this.tr("Byt dage","Swap days")}</button>` : nothing}
-      <button type="button" @click=${()=>{this.day=undefined;}}>${this.t.close}</button></form></dialog>`;
+        <button>${this.tr("Byt dage","Swap days")}</button></form>` : nothing}
+      <button type="button" class="day-close" @click=${()=>{this.day=undefined;}}>${this.t.close}</button></dialog>`;
+  }
+  private applyConnectionStatus(connection:Connection){
+    if(connection.planningAi){this.aiRequest++;this.planningAi=connection.planningAi;this.aiChecked=Date.now();}
+    else void this.refreshPlanningAi();
   }
   private configure(section:"household"|"connection", body:unknown) {
     void this.perform(async id=>{
       if (section==="household") {const value=await this.api<Household>(section,body); if(id===this.run)this.household=value;}
       else {const value=await this.api<Connection>(section,body); if(id===this.run){this.connection=value;this.provider=value.provider;
-        this.connectionDirty=false; this.testRecipe=undefined; this.savedTestPassed=false;
+        this.connectionDirty=false; this.testRecipe=undefined; this.applyConnectionStatus(value);
         const field=this.shadowRoot?.querySelector<HTMLInputElement>("input[name=key]"); if(field)field.value="";}}
       if(id===this.run)this.message=this.tr("Indstillingerne er gemt.","Settings saved.");
     });
@@ -535,16 +582,9 @@ class MealPlannerWorkspace extends LitElement {
         })}>${r.name}</button></li>`)}</ul>` : this.t.noResults : nothing}
     </section>`;
   }
-  private setSource(value:string) {
-    this.source=value;
-    if (value!=="library") {
-      this.preferredAi=value;
-      localStorage.setItem("mealplanner-source-" + this.entity,value);
-    }
-  }
   private testConnection(containerOnly:boolean) {
     void this.perform(async id => {
-      this.testRecipe = undefined; this.savedTestPassed = false;
+      this.testRecipe = undefined;
       this.testing = containerOnly ? "container" : "saved";
       try {
         const body = {language:this.hass.language};
@@ -552,12 +592,12 @@ class MealPlannerWorkspace extends LitElement {
           await this.api<{ok:boolean;target?:string;recipe?:TestRecipe}>("connection-test",body);
         if (id !== this.run) return;
         const recipe = result.recipe;
-        if (result.ok!==true || (result.target==="codex" && (!recipe?.name || !recipe.ingredients?.length || !recipe.steps?.length)))
+        if (result.ok!==true || ((result.target==="codex" || result.target==="worker") && (!recipe?.name || !recipe.ingredients?.length || !recipe.steps?.length)))
           throw new Error(this.tr("Forbindelsen returnerede et ufuldstændigt testsvar.","The connection returned an incomplete test response."));
-        if (recipe && this.connection) this.connection = {...this.connection,containerOnline:true,containerBusy:false};
+        if (recipe && result.target==="codex" && this.connection) this.connection = {...this.connection,containerOnline:true,containerBusy:false};
         this.testRecipe = recipe;
-        this.savedTestPassed = !containerOnly;
-        this.message = recipe ? this.tr("Containerens Codex-agent genererede en opskrift.", "The container’s Codex agent generated a recipe.") :
+        void this.refreshPlanningAi();
+        this.message = recipe ? this.tr("Agenten genererede en prøveopskrift.", "The worker generated a test recipe.") :
           this.tr("Modellen svarede. Forbindelsen virker.","The model responded. Connection verified.");
       } finally { if (id === this.run) this.testing = undefined; }
     });
@@ -567,8 +607,7 @@ class MealPlannerWorkspace extends LitElement {
     return html`${this.feedback()}
     ${recipe ? html`<details><summary>${recipe.name} · ${recipe.baseServings} ${this.t.servings}</summary>
       <h4>${this.t.ingredients}</h4>${this.ingredientList(recipe.ingredients)}
-      <h4>${this.t.method}</h4><ol>${recipe.steps.map(step => html`<li>${step}</li>`)}</ol></details>` : nothing}
-    ${this.savedTestPassed && this.source!=="provider" ? html`<button @click=${()=>{this.setSource("provider");this.message=this.tr("Gemt AI-forbindelse er valgt som opskriftskilde.","Saved AI connection selected as recipe source.");}}>${this.tr("Brug forbindelsen til madplanen","Use this connection for meal planning")}</button>` : nothing}`;
+      <h4>${this.t.method}</h4><ol>${recipe.steps.map(step => html`<li>${step}</li>`)}</ol></details>` : nothing}`;
   }
   private feedback() {
     return this.busy || this.message ? html`<p role=${this.error ? "alert" : "status"}>
@@ -602,11 +641,8 @@ class MealPlannerWorkspace extends LitElement {
     const copyMeals=plan && !!this.week?.start_date && this.start<this.week.start_date;
     return html`<div class="workspace ${!this.section && !this.diagnosticsOpen ? "overview" : ""}"><div>${this.navigation()}
       ${this.start ? html`<div class="controls">
-        ${plan && data ? html`<div class="generate"><label>${t.source}<select .value=${this.source} ?disabled=${this.busy}
-          @change=${(e:Event) => this.setSource((e.target as HTMLSelectElement).value)}>
-          <option value="library" ?selected=${this.source==="library"}>${t.library}</option><option value="local" ?selected=${this.source==="local"}>${t.agent}</option><option value="provider" ?selected=${this.source==="provider"}>${t.provider}</option><option value="auto" ?selected=${this.source==="auto"}>${t.auto}</option>
-        </select></label><button class="primary" ?disabled=${this.busy} @click=${()=>this.generate(this.source)}>${data.meals?.length ? this.tr("Generér ugen igen","Regenerate week") : t.generate}</button>
-        <button ?disabled=${this.busy} @click=${()=>this.generate(this.preferredAi)}>${this.tr("Generér uge med AI","Generate week with AI")}</button></div>` : nothing}
+        ${plan && data ? html`<div class="generate"><h3 class="renew-title">${data.meals?.length?this.tr("Forny ugens aftensmad","Renew this week’s dinners"):this.tr("Planlæg ugens aftensmad","Plan this week’s dinners")}</h3>
+          ${this.renewalActions("week")}</div>` : nothing}
         <div class="tools">
         <button ?disabled=${this.busy} aria-pressed=${this.section === "ingredients"} @click=${() => this.open("ingredients")}><ha-icon aria-hidden="true" icon="mdi:basket-outline"></ha-icon>${t.ingredients}</button>
         ${plan ? html`<button ?disabled=${this.busy} aria-pressed=${this.section === "search"} @click=${() => this.open("search")}><ha-icon aria-hidden="true" icon="mdi:magnify"></ha-icon>${t.search}</button>` : nothing}
@@ -618,7 +654,7 @@ class MealPlannerWorkspace extends LitElement {
       </div>
       ${this.section==="connection" && this.connection ? aiForm(this.connection,this.provider,this.tr,{
         busy:this.busy, dirty:this.connectionDirty, testing:this.testing, feedback:this.connectionFeedback(),
-        edit:()=>{this.connectionDirty=true;this.testRecipe=undefined;this.savedTestPassed=false;this.message="";},
+        edit:()=>{this.connectionDirty=true;this.testRecipe=undefined;this.message="";},
         change:v=>{this.provider=v;const key=this.shadowRoot?.querySelector<HTMLInputElement>("input[name=key]"); if(key)key.value="";},save:b=>this.configure("connection",b),pair:name=>
         void this.perform(async id=>{const pair=await this.api<{url:string;token:string}>("worker",{name});if(id===this.run){this.personalKey=pair.token;this.workerUrl=pair.url;}}),
         test:containerOnly=>this.testConnection(containerOnly)}) : nothing}
@@ -632,7 +668,7 @@ class MealPlannerWorkspace extends LitElement {
       ${this.section==="household" && this.household ? householdForm(this.household,this.tr,this.hass.language,b=>this.configure("household",b)) : nothing}
       ${this.section==="members" && this.membership ? usersForm(this.membership,this.tr,m=>this.member("save",m),m=>this.member("revoke",m),m=>this.member("issue",m)) : nothing}
       ${this.section==="members" && this.personalKey ? html`<p class="secret">${this.tr("Kopiér nøglen nu","Copy the key now")} · <code>${this.personalKey}</code></p>` : nothing}
-        ${this.section==="manage" ? managementView(this.hass.language,edit,b=>this.api("manage",b),async name=>{
+        ${this.section==="manage" ? managementView(this.hass.language,edit,this.planningAi?.canSelectRecipes===true,b=>this.api("manage",b),async name=>{
           const settings=await this.api<Household>("household");
           if (!settings.avoidedRecipes) throw Error(this.t.update_api);
           if (!settings.avoidedRecipes.some(n=>n.toLowerCase()===name.toLowerCase()))

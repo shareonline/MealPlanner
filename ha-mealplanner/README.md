@@ -8,7 +8,7 @@ Brug pilene over madplanen til at bladre en uge tilbage eller frem. Klik på **u
 
 Åbn en ret i en tidligere uge, og vælg **Sæt på madplanen**. Vælg en dag i denne eller næste uge. Hvis måltidet er optaget, viser panelet retten og lader dig vælge **Erstat retten**. Kopien bruger den gemte opskriftsversion og det oprindelige antal portioner uden AI-kald.
 
-**Generér uge** bruger den valgte opskriftskilde. Sidepanelet åbner med **Opskriftsbibliotek**. **Generér uge med AI** husker den senest valgte AI-kilde i browseren og bruger din gemte AI-forbindelse som udgangspunkt. Begge knapper beder om bekræftelse, før de erstatter en udfyldt uge.
+**Planlæg fra biblioteket** er standard. Når AI er tilgængelig, kan du vælge robotknappen **Planlæg ugen med AI**. Knappen viser den gemte udbyder, serverens AI eller en tilsluttet agent. Begge knapper beder om bekræftelse, før de erstatter en udfyldt uge. Åbn blyanten på en dag eller **Vælg en anden aftensmad** på retten for at vælge bibliotek eller AI til den enkelte dag. En administrator kan tilslutte, skifte og teste en udbyder under **AI-forbindelse**.
 
 Ved AI-generering med billeder kontrollerer API'et opskriftssider og fotos, før menuen sendes til AI. Hvis Food Hero er nede eller mangler nye retter med fotos, suppleres udvalget automatisk fra Make Better Food. På hver opskrift kan du åbne den oprindelige kilde. Containeren gemmer kontrollerede kandidater lokalt i op til syv dage. Hvis der stadig mangler brugbare opskrifter til ugen, kan du fortsætte med AI uden billeder eller bruge biblioteket uden AI. Valget gælder kun den aktuelle handling.
 
@@ -29,13 +29,13 @@ The server must be reachable from Home Assistant. HTTPS deployments use normal c
 
 ## Plan a week
 
-The sidebar defaults to Danish. The language selector also offers English. Select a dish for its recipe, or a weekday for **Find en ny ret** and **Byt dage**. Moving to an empty date moves all of the original day's meals. **Generér ugen igen** confirms before changing all seven dinners. Manual edits also work across published plan boundaries.
+The sidebar defaults to Danish. The language selector also offers English. Open a weekday to choose a library dinner, ask the connected AI for a new dinner, or swap days. Moving to an empty date moves all of the original day's meals. Replacing a populated week requires confirmation. Manual edits also work across published plan boundaries.
 
 Install version 1.4.0 or later of the API and integration. Pair the server's admin key once using **Reconfigure**. Administrators can then grant individual Home Assistant users access under **Brugeradgang**. Readers can view the week, planners can generate or move meals, and editors can additionally change recipes and household settings. User keys for direct API access have the same roles. Revoking a grant invalidates its key. Agent keys are available under **AI-forbindelse**. [Connect a local agent or API provider](../agents/README.md)
 
 **Husstand** edits the server's preferences. **Indstillinger** controls protein percentages. **Opskrifter og planer** lets you create recipes, upload photos, record feedback, create or publish drafts and check off shopping items. **AI-forbindelse** stores a provider key on the server and can send a short test request to the selected model. Choose **Lokal AI-server** and enter its base URL (including the API prefix) and model name for an OpenAI-compatible service.
 
-Direct clients use `GET/PUT /api/kitchen/connection`, `POST /api/kitchen/connection/test`, `GET /api/kitchen/permissions`, `GET /api/kitchen/members`, `PUT/DELETE /api/kitchen/members/{id}`, `POST /api/kitchen/members/{id}/token` and `POST /api/kitchen/workers`. A week change posts `day`, `week` or `swap` to `/api/weeks/{start}/edit` with the displayed slots as `expected`. The authenticated OpenAPI document at `/openapi/v1.json` contains the request schemas.
+Planners can read the active AI source, target and library selection capability at `GET /api/kitchen/planning-ai`. Direct clients use `GET/PUT /api/kitchen/connection`, `POST /api/kitchen/connection/test`, `GET /api/kitchen/permissions`, `GET /api/kitchen/members`, `PUT/DELETE /api/kitchen/members/{id}`, `POST /api/kitchen/members/{id}/token` and `POST /api/kitchen/workers`. A week change posts `day`, `week` or `swap` to `/api/weeks/{start}/edit` with the displayed slots as `expected`. The authenticated OpenAPI document at `/openapi/v1.json` contains the request schemas.
 
 ## Dashboard
 

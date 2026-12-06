@@ -200,6 +200,9 @@ export class MealPlannerCard extends LitElement {
       <div class="recipe-intro">${m.image ? this.photo(m,true) : nothing}<div class="dialog-copy"><div class="eyebrow">${prettyDate(m.date,this.locale,{weekday:"long",month:"short",day:"numeric"})}</div>
       <h2 id="recipe-title">${m.name}</h2>
       ${!this.editing && (this.rights.edit || this.rights.plan)?html`<div class="recipe-actions">
+        ${this.config?.calendar && this.rights.plan && m.type==="Dinner"?html`<button ?disabled=${this.removing} @click=${()=>{
+          this.closeDialog();this.dispatchEvent(new CustomEvent("edit-day",{detail:m.date,bubbles:true,composed:true}));
+        }}>${this.locale==="en"?"Choose another dinner":"Vælg en anden aftensmad"}</button>`:nothing}
         ${this.rights.edit?html`<button ?disabled=${this.removing} @click=${async()=>{
           this.editing=true;this.requestUpdate();await this.updateComplete;
           this.dialog?.querySelector<HTMLButtonElement>(".back")?.focus();
