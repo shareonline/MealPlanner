@@ -1,13 +1,16 @@
 import {LitElement, css, html, nothing} from "lit";
 import {photoCredit} from "./photo";
 import {keyed} from "lit/directives/keyed.js";
+import {live} from "lit/directives/live.js";
+import {html as staticHtml} from "lit/static-html.js";
+import {managementName,managementTag} from "./elements";
 import {addDays, label, words, type RecipeSource} from "./model";
 
 type Api = (request:unknown)=>Promise<unknown>;
 interface Reference {name:string;url:string;ingredients:string[];method:string}
 interface ScheduledEditor {id:string;revision:number;save:(version:string,body:unknown)=>Promise<void>}
 interface Item {id:string; name?:string; startDate?:string; endDate?:string; status?:string; version:string; favorite?:boolean; isStandard?:boolean}
-interface Page {items:Item[]; totalCount:number}
+interface Page {items:Item[]; totalCount:number; pageNumber:number; pageSize:number; totalPages?:number; hasNextPage?:boolean; hasPreviousPage?:boolean}
 interface Ingredient {name:string; quantity:number|null; unit:string; note?:string}
 interface Recipe extends Item, RecipeSource {revision?:number;description:string; baseServings:number; preparationMinutes:number; cookingMinutes:number;
   difficulty:string; nutritionPerServing:Record<string,number>; estimatedCostDkkPerServing?:number|null; seasonMonths:number[];tags:string[];favorite:boolean;rating?:number;imageUrl?:string}
@@ -29,7 +32,7 @@ class Management extends LitElement {
   private reference?:Reference;
   private beforeProposal?:Detail;
   avoidRecipe!:(name:string)=>Promise<void>;
-  private group:"recipes"|"mealplans"="recipes"; private page=1; private term="";
+  private group:"recipes"|"mealplans"="recipes"; private page=1; private pageSize=15; private term="";
   private filter=""; private thumbnail="";
   private list?:Page; private detail?:Detail; private menu?:Menu; private choices:Item[]=[]; private checks?:Check[];
   private stats?:Record<string,number>; private busy=false; private message=""; private failed=false;
@@ -42,6 +45,14 @@ class Management extends LitElement {
     .photo{max-height:210px;max-width:100%;border-radius:8px}.flags label{display:flex;align-items:center;gap:.45rem}.flags input[type=checkbox]{width:18px;min-height:18px}.results small{color:var(--secondary-text-color);display:block}
     .result{display:flex;flex-wrap:wrap;gap:6px}.result button:first-child{flex:1;min-width:8rem}
     .update-tools{margin:1rem 0}.update-tools summary{cursor:pointer;font-weight:600;padding:8px 0}
+    .pagination{container-type:inline-size;border-top:1px solid var(--divider-color,#aaa);padding-top:.75rem}
+    .page-meta,.page-links,.jump{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+    .page-meta{justify-content:space-between;font-size:.9rem}.page-meta label{display:flex;align-items:center;gap:.5rem;flex:none}
+    .page-links{margin-top:.65rem}.page-links button{min-width:42px;min-height:44px}
+    .page-links [aria-current=page]{background:var(--accent);color:var(--on-accent);font-weight:700}
+    .jump{margin-inline-start:auto}.jump label{display:flex;align-items:center;gap:.35rem;flex:none}.jump input{width:5em;min-height:44px}
+    .wide-page{display:contents}.compact-jump{display:none}.results:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    @container(max-width:620px){.wide-page{display:none}.compact-jump{display:flex}.jump{margin:0;order:1}.page-links>button:last-of-type{order:2}.page-links{justify-content:center}.page-links button{min-width:38px}}
     [role=alert]{color:var(--error-color)}h3{margin-block:1rem .5rem}`;
   private tr(da:string,en:string){return this.language==="en"?en:da;}
   private async run(task:()=>Promise<void>){
@@ -52,9 +63,52 @@ class Management extends LitElement {
     return this.call({method,resource,...extra}) as Promise<T>;
   }
   protected firstUpdated(){void this.run(()=>this.scheduled ? this.openRecipe(this.scheduled.id) : this.load());}
-  private async load(){
-    this.list=await this.api<Page>("GET",this.group,{params:{page:this.page,pageSize:15,...(this.group==="recipes" && this.term?{search:this.term}:{}),
-      ...(this.group==="recipes" && this.filter?{[this.filter]:"true"}:{})}});
+  private async load({page=this.page,pageSize=this.pageSize,term=this.term,filter=this.filter}={}){
+    const filters=this.group==="recipes"?{...(term?{search:term}:{}),...(filter?{[filter]:"true"}:{})}:{};
+    for(;;){
+      const result=await this.api<Page>("GET",this.group,{params:{...filters,page,pageSize}});
+      const last=result.totalPages??Math.ceil(result.totalCount/pageSize);
+      // Deleting the last result on a page can move the end of the library.
+      if(page>Math.max(1,last)){page=Math.max(1,last);continue;}
+      this.page=result.pageNumber??page;this.pageSize=result.pageSize??pageSize;
+      this.term=term;this.filter=filter;this.list=result;return;
+    }
+  }
+  private changePage(page:number,pageSize=this.pageSize){
+    void this.run(async()=>{
+      await this.load({page,pageSize});await this.updateComplete;
+      const results=this.shadowRoot?.querySelector<HTMLElement>(".results");
+      results?.focus({preventScroll:true});results?.scrollIntoView({block:"start"});
+    });
+  }
+  private pagination(list:Page){
+    const tr=this.tr.bind(this),current=this.page,size=this.pageSize,total=list.totalPages??Math.ceil(list.totalCount/size);
+    if(!list.totalCount)return nothing;
+    const first=(current-1)*size+1,last=first+list.items.length-1;
+    const visible=new Set([1,total,current-1,current,current+1]);
+    if(current<=3){visible.add(2);visible.add(3);visible.add(4);}
+    if(current>=total-2){visible.add(total-1);visible.add(total-2);visible.add(total-3);}
+    const pages=total<=7?Array.from({length:total},(_,i)=>i+1):[...visible].filter(p=>p>=1&&p<=total).sort((a,b)=>a-b);
+    const pageWord=tr("Side","Page"), of=tr("af","of");
+    const format=new Intl.NumberFormat(this.language);
+    const range=first===last?format.format(first):format.format(first)+"–"+format.format(last);
+    const noun=this.group==="recipes"?(list.totalCount===1?tr("opskrift","recipe"):tr("opskrifter","recipes")):
+      (list.totalCount===1?tr("plan","plan"):tr("planer","plans"));
+    const arrow=(direction:number,disabled:boolean)=>html`<button type="button" aria-label=${direction<0?tr("Forrige side","Previous page"):tr("Næste side","Next page")}
+      ?disabled=${disabled} @click=${()=>this.changePage(current+direction)}>${direction<0?"‹":"›"}</button>`;
+    return html`<nav class="pagination" aria-label=${tr("Sidevalg","Pagination")}>
+      <div class="page-meta"><span role="status">${range} ${of} ${format.format(list.totalCount)} ${noun}</span>
+        <label>${tr("Pr. side","Per page")}<select .value=${live(String(size))} @change=${(e:Event)=>this.changePage(1,Number((e.target as HTMLSelectElement).value))}>
+          ${[15,30,60,100].map(n=>html`<option value=${n} ?selected=${n===size}>${n}</option>`)}</select></label></div>
+      ${total>1?html`<div class="page-links">${arrow(-1,!(list.hasPreviousPage??current>1))}
+        <span class="wide-page">${pages.map((p,i)=>html`${i>0&&p-pages[i-1]>1?html`<span aria-hidden="true">…</span>`:nothing}
+          <button type="button" aria-label=${pageWord+" "+p} aria-current=${p===current?"page":nothing}
+            @click=${()=>{if(p!==current)this.changePage(p);}}>${p}</button>`)}
+        </span>${arrow(1,!(list.hasNextPage??current<total))}
+        <form class=${"jump"+(total<=7?" compact-jump":"")} @submit=${(e:SubmitEvent)=>{e.preventDefault();
+          const value=Number(new FormData(e.target as HTMLFormElement).get("page"));if(value!==current)this.changePage(value);}}>
+          <label>${pageWord} ${keyed(current,html`<input type="number" inputmode="numeric" name="page" min="1" max=${total} required .value=${String(current)}>`)} ${of} ${total}</label>
+          <button>${tr("Gå","Go")}</button></form></div>`:nothing}</nav>`;
   }
   private reset(){this.detail=undefined;this.thumbnail="";this.menu=undefined;this.checks=undefined;this.stats=undefined;this.reference=undefined;this.beforeProposal=undefined;}
   private async openRecipe(id:string){await this.showRecipe(await this.api<Detail>("GET","recipes/{id}",{id}));}
@@ -84,7 +138,7 @@ class Management extends LitElement {
       min=${min??nothing} step=${type==="number"?"any":nothing} @input=${(e:Event)=>onInput((e.target as HTMLInputElement).value)}></label>`;
   }
   private select(title:string,value:string,values:string[],onInput:(v:string)=>void,names?:string[]){
-    return html`<label>${title}<select aria-label=${title} @change=${(e:Event)=>onInput((e.target as HTMLSelectElement).value)}>
+    return html`<label>${title}<select aria-label=${title} .value=${live(value)} @change=${(e:Event)=>onInput((e.target as HTMLSelectElement).value)}>
       ${values.map((v,i)=>html`<option value=${v} ?selected=${v===value}>${names?.[i]??label(words(this.language),v)}</option>`)}</select></label>`;
   }
   private updateTools(d:Detail){
@@ -223,16 +277,16 @@ class Management extends LitElement {
     if(this.scheduled)return html`${feedback}<fieldset ?disabled=${this.busy}>${this.detail?keyed(this.detail,this.recipeEditor(this.detail)):nothing}</fieldset>`;
     return html`<fieldset ?disabled=${this.busy}><legend>${tr("Opskrifter og planer","Recipes and plans")}</legend>
       <div class="toolbar">${(["recipes","mealplans"] as const).map(g=>html`<button aria-pressed=${g===this.group} @click=${()=>void this.run(async()=>{
-        this.group=g;this.term="";this.page=1;this.reset();await this.load();})}>${g==="recipes"?tr("Bibliotek","Library"):tr("Alle planer","All plans")}</button>`)}
+        this.group=g;this.list=undefined;this.term="";this.page=1;this.reset();await this.load();})}>${g==="recipes"?tr("Bibliotek","Library"):tr("Alle planer","All plans")}</button>`)}
       ${(!rec||this.edit)?html`<button @click=${()=>void this.run(async()=>{this.reset();if(rec)this.detail=blankRecipe();else{await this.recipeChoices();this.menu={id:"",version:"",startDate:today,endDate:addDays(today,6),status:"Draft",meals:[this.newSlot(today)]};}})}>
         ${rec?tr("Ny opskrift","New recipe"):tr("Ny plan","New plan")}</button>`:nothing}</div>
       ${this.detail || this.menu ? html`<button @click=${()=>this.reset()}>‹ ${tr("Tilbage til listen","Back to list")}</button>
         ${this.detail?html`${this.thumbnail?html`<figure><img class="photo" src=${"data:image/webp;base64,"+this.thumbnail} alt=${this.detail.recipe.name||""}></figure>`:nothing}
           ${photoCredit(this.detail.recipe,this.language.startsWith("en"),!this.edit)}
           ${keyed(this.detail,this.recipeEditor(this.detail))}`:this.planEditor(this.menu!)}`:html`
-      ${rec?html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();this.term=String(new FormData(e.target as HTMLFormElement).get("q"));this.page=1;void this.run(()=>this.load());}}>
+      ${rec?html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();const term=String(new FormData(e.target as HTMLFormElement).get("q")).trim();void this.run(()=>this.load({page:1,term}));}}>
         <label>${tr("Søg i biblioteket","Search library")}<input type="search" name="q" .value=${this.term}></label>
-        ${this.select(tr("Vis","Show"),this.filter,["","favorite","standard"],v=>{this.filter=v;this.page=1;void this.run(()=>this.load());},
+        ${this.select(tr("Vis","Show"),this.filter,["","favorite","standard"],v=>{void this.run(()=>this.load({page:1,filter:v}));},
           [tr("Alle opskrifter","All recipes"),tr("Favoritter","Favorites"),tr("Standardopskrifter","Standard recipes")])}<button>${tr("Søg","Search")}</button></form>
       ${this.edit?html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();const description=String(new FormData(e.target as HTMLFormElement).get("brief"));
         void this.run(async()=>{const saved=await this.api<Detail>("POST","recipes/discover",{body:{description:(this.language==="da"?"Skriv på dansk. ":"Write in English. ")+description}});
@@ -248,20 +302,20 @@ class Management extends LitElement {
       <label><input name="leftovers" type="checkbox">${tr("Brug rester","Use leftovers")}</label><label><input name="ai" type="checkbox">${tr("Lad AI vælge","Use AI selection")}</label>
       <button value="draft">${tr("Generér udkast","Generate draft")}</button><button value="stats">${tr("Vis statistik","Show statistics")}</button></form>
       ${this.stats?html`<p>${this.stats.meals} ${tr("måltider","meals")} · ${this.stats.servings} ${tr("portioner","servings")} · ${this.stats.averageCaloriesPerServing??"–"} kcal · ${this.stats.estimatedCostDkk??"–"} kr.</p>`:nothing}`}
-      <div class="results">${this.list?.items.map(i=>html`<div class="result"><button @click=${()=>void this.run(()=>this.open(i))}>${i.name||[i.startDate,i.endDate].join(" – ")} ${i.status==="Draft"?tr("· Udkast","· Draft"):""}
+      <div class="results" role="region" tabindex="-1" aria-label=${tr("Resultater","Results")}>${this.list?.items.map(i=>html`<div class="result"><button @click=${()=>void this.run(()=>this.open(i))}>${i.name||[i.startDate,i.endDate].join(" – ")} ${i.status==="Draft"?tr("· Udkast","· Draft"):""}
         ${rec?html`<small>${[i.favorite?tr("★ Favorit","★ Favorite"):"",i.isStandard?tr("Standardopskrift","Standard recipe"):""].filter(Boolean).join(" · ")}</small>`:nothing}</button>
         ${rec&&this.edit?html`<button aria-label=${tr("Redigér ","Edit ")+i.name} @click=${()=>void this.run(()=>this.open(i))}>${tr("Redigér","Edit")}</button>
         <button aria-label=${tr("Slet ","Delete ")+i.name} @click=${()=>void this.run(()=>this.removeRecord(i))}>${tr("Slet","Delete")}</button>`:nothing}</div>`)}</div>
-      ${this.list && !this.list.items.length?tr("Ingen resultater","No results"):nothing}
-      <div class="toolbar">${[-1,1].map(n=>html`<button ?disabled=${n<0?this.page<=1:this.page*15>=(this.list?.totalCount||0)} @click=${()=>void this.run(async()=>{this.page+=n;await this.load();})}>${n<0?tr("Forrige","Previous"):tr("Næste","Next")}</button>`)}</div>`}
+      ${this.list && !this.list.items.length?html`<p role="status">${tr("Ingen resultater","No results")}</p>`:nothing}
+      ${this.list?this.pagination(this.list):nothing}`}
     </fieldset>${feedback}`;
   }
 }
-if(!customElements.get("mealplanner-management-v21"))customElements.define("mealplanner-management-v21",Management);
+if(!customElements.get(managementName))customElements.define(managementName,Management);
 export function managementView(language:string,edit:boolean,call:Api,avoidRecipe:(name:string)=>Promise<void>) {
-  return html`<mealplanner-management-v21 .language=${language} .edit=${edit} .call=${call} .avoidRecipe=${avoidRecipe}></mealplanner-management-v21>`;
+  return staticHtml`<${managementTag} .language=${language} .edit=${edit} .call=${call} .avoidRecipe=${avoidRecipe}></${managementTag}>`;
 }
 export function scheduledEditor(language:string,call:Api,scheduled:ScheduledEditor){
-  return html`<mealplanner-management-v21 .language=${language} .edit=${true} .call=${call} .scheduled=${scheduled}></mealplanner-management-v21>`;
+  return staticHtml`<${managementTag} .language=${language} .edit=${true} .call=${call} .scheduled=${scheduled}></${managementTag}>`;
 }
 

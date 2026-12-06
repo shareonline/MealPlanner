@@ -542,6 +542,57 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
   } finally {await page.close();}
 });
 
+test("library pagination requests only the selected filtered page and recovers when its last recipe is deleted",async()=>{
+  const page=await setup(1280);
+  try{
+    await page.evaluate(()=>{
+      const panel=document.createElement(window.panelName);
+      document.querySelector("mealplanner-week-card").replaceWith(panel);
+      let total=151;
+      window.libraryPages=[];
+      panel.hass={...window.home,user:{is_admin:true},fetchWithAuth:async(path,opts)=>{
+        if(!path.includes("/week/manage"))return window.home.fetchWithAuth(path,opts);
+        const request=JSON.parse(opts.body);
+        if(request.method==="DELETE"){total--;return Response.json({});}
+        const {page,pageSize,search,favorite}=request.params;window.libraryPages.push(request.params);
+        const totalCount=search==="missing"?0:favorite?31:total;
+        const start=(page-1)*pageSize,totalPages=Math.ceil(totalCount/pageSize);
+        const items=Array.from({length:Math.max(0,Math.min(pageSize,totalCount-start))},(_,i)=>({id:String(start+i),version:"1",name:"Opskrift "+(start+i+1)}));
+        return Response.json({items,totalCount,pageSize,pageNumber:page,totalPages,hasNextPage:page<totalPages,hasPreviousPage:page>1});
+      }};
+    });
+    await page.getByRole("button",{name:"Opskrifter og planer"}).click();
+    const nav=page.getByRole("navigation",{name:"Sidevalg"});
+    await nav.getByText("1–15 af 151 opskrifter").waitFor();
+    assert(await nav.getByRole("button",{name:"Forrige side"}).isDisabled());
+    await nav.getByRole("button",{name:"Side 11",exact:true}).click();
+    await nav.getByText("151 af 151 opskrifter").waitFor();
+    assert.equal(await nav.getByRole("button",{name:"Side 11",exact:true}).getAttribute("aria-current"),"page");
+    page.once("dialog",d=>d.accept());
+    await page.getByRole("button",{name:"Slet Opskrift 151",exact:true}).click();
+    await nav.getByText("136–150 af 150 opskrifter").waitFor();
+    assert(await nav.getByRole("button",{name:"Næste side"}).isDisabled());
+    await page.setViewportSize({width:320,height:740});
+    await nav.getByRole("spinbutton").fill("3");
+    await nav.getByRole("button",{name:"Gå",exact:true}).click();
+    await nav.getByText("31–45 af 150 opskrifter").waitFor();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await page.getByLabel("Vis",{exact:true}).selectOption("favorite");
+    await nav.getByText("1–15 af 31 opskrifter").waitFor();
+    await nav.getByLabel("Pr. side").selectOption("30");
+    await nav.getByText("1–30 af 31 opskrifter").waitFor();
+    await nav.getByRole("button",{name:"Næste side"}).click();
+    await nav.getByText("31 af 31 opskrifter").waitFor();
+    await page.getByLabel("Søg i biblioteket").fill("missing");
+    await page.getByRole("button",{name:"Søg",exact:true}).click();
+    await page.getByText("Ingen resultater",{exact:true}).waitFor();
+    assert.equal(await nav.count(),0);
+    const requests=await page.evaluate(()=>window.libraryPages);
+    assert.deepEqual(requests.map(r=>r.page),[1,11,11,10,3,1,1,2,1]);
+    assert.deepEqual(requests.at(-1),{page:1,pageSize:30,search:"missing",favorite:"true"});
+  }finally{await page.close();}
+});
+
 test("household settings, member roles and recipe creation use the management API", async () => {
   const page = await setup(420);
   page.setDefaultTimeout(8000);

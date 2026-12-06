@@ -61,6 +61,8 @@ public sealed class RecipeService(PlannerDbContext db, TimeProvider clock)
 
     public async Task<Page<RecipeCard>> ListAsync(string? search, string? tag, bool? favorite, int page, int pageSize, CancellationToken ct, bool? standard = null)
     {
+        await using var tx = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct) : null;
         var query = Latest;
         if (!string.IsNullOrWhiteSpace(search))
             query = query.Where(r => r.Name.ToLower().Contains(search.Trim().ToLower()));
@@ -70,6 +72,7 @@ public sealed class RecipeService(PlannerDbContext db, TimeProvider clock)
         var count = await query.CountAsync(ct);
         var items = await query.OrderBy(r => r.Name).ThenBy(r => r.RecipeId).Skip((page - 1) * pageSize)
             .Take(pageSize).Select(Card).ToListAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
         return new(items, page, pageSize, count);
     }
 

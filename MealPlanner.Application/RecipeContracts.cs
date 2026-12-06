@@ -66,7 +66,12 @@ public sealed class WeekRecipes
     [MinLength(1), MaxLength(7)] public required RecipeInput[] Recipes { get; init; }
 }
 public sealed record Feedback(bool Favorite, [Range(1, 5)] int? Rating, bool? IsStandard = null);
-public sealed record Page<T>(IReadOnlyList<T> Items, int PageNumber, int PageSize, int TotalCount);
+public sealed record Page<T>(IReadOnlyList<T> Items, int PageNumber, int PageSize, int TotalCount)
+{
+    public int TotalPages => TotalCount == 0 ? 0 : 1 + (TotalCount - 1) / PageSize;
+    public bool HasPreviousPage => PageNumber > 1 && TotalPages > 0;
+    public bool HasNextPage => PageNumber < TotalPages;
+}
 public sealed class PlannerException(int status, string message, string? target = null) : Exception(message)
 {
     public string? Target { get; } = target;

@@ -87,7 +87,7 @@ The OpenAPI document at `/openapi/v1.json` describes request and response types.
 
 | Resource | Operations |
 | --- | --- |
-| `/api/recipes` | Create or browse recipes. Filter by name search, exact tag or favorite and paginate with `page` and `pageSize`. |
+| `/api/recipes` | Create or browse recipes. Combine `search`, `tag`, `favorite` and `standard` with `page` (one-based) and `pageSize` (1–100, default 25). The response contains `items`, `pageNumber`, `pageSize`, filtered `totalCount`, `totalPages`, `hasPreviousPage` and `hasNextPage`. An empty result has zero pages. A request past the last page returns an empty list. |
 | `/api/recipes/{id}` | Read details, save a new revision or delete an unused recipe. Use `?revision=N` for historical ingredients and steps. |
 | `/api/recipes/{id}/feedback` | Set a household favorite and an optional 1–5 rating. |
 | `/api/recipes/{id}/image` | Upload a JPEG, PNG or WebP as multipart form field `file`, retrieve the WebP, or delete it. Use `?thumbnail=true` for the small version and `If-None-Match` for conditional reads. |
