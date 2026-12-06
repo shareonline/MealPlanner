@@ -17,7 +17,7 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261205224420_RecipeLibrarySelections";
+    public override string LastMigrationId => "20261206113522_RecipeAdaptationNotes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -410,6 +410,10 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("Number")
                     .HasColumnType("integer");
+
+                b.Property<string>("AdaptationNotes")
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)");
 
                 b.Property<int>("BaseServings")
                     .HasColumnType("integer");

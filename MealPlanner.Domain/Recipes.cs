@@ -26,6 +26,7 @@ public sealed class RecipeRevision
     public DateTime CreatedUtc { get; set; }
     public string Name { get; set; } = "";
     public string Description { get; set; } = "";
+    public string? AdaptationNotes { get; set; }
     public int BaseServings { get; set; }
     public int PreparationMinutes { get; set; }
     public int CookingMinutes { get; set; }

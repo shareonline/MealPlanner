@@ -29,7 +29,9 @@ public sealed class IllustratedLibraryTests(ApiFixture api) : IClassFixture<ApiF
         api.Agent.CompleteJson(select.Id,JsonSerializer.SerializeToElement(new {sourceSlug="chicken-stew-1"}));
         var adapt = await Claim();
         Assert.Contains("Boil. Serve.",adapt.Prompt);
+        Assert.Contains("adaptationNotes",adapt.Prompt);
         var draft = new {name="Kylling og bønner", sourceSlug="chicken-stew-1", baseServings=2, cookingMinutes=20,
+            adaptationNotes="Kyllingen brunes, før den koges med bønnerne.",
             nutritionPerServing=new {calories=500,proteinGrams=40}, ingredients=new[]{
                 new {name="Chicken",quantity=200,unit="Gram"},new{name="Beans",quantity=200,unit="Gram"}},
             steps=new[]{"Brun kyllingen.","Kog retten med bønner."}};
@@ -37,6 +39,7 @@ public sealed class IllustratedLibraryTests(ApiFixture api) : IClassFixture<ApiF
         var saved = (await (await pending).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>(ct))!["recipe"]!;
         Assert.False((bool)saved["isStandard"]!);
         Assert.Equal("chicken-stew-1",(string?)saved["sourceSlug"]);
+        Assert.Equal(draft.adaptationNotes,(string?)saved["adaptationNotes"]);
         Assert.Equal("image/webp",(await api.Reader.GetAsync((string)saved["imageUrl"]!,ct)).Content.Headers.ContentType?.MediaType);
         var feedback=$"/api/recipes/{saved["id"]}/feedback?version={saved["version"]}";
         var marked=await api.Admin.PutAsJsonAsync(feedback,new {favorite=true,isStandard=false},ct);
@@ -61,5 +64,19 @@ public sealed class IllustratedLibraryTests(ApiFixture api) : IClassFixture<ApiF
         Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
         var all=await api.Reader.GetFromJsonAsync<JsonObject>("/api/recipes",ct);
         Assert.Equal(1,(int)all!["totalCount"]!);
+
+        var current = all["items"]![0]!;
+        var resource = $"/api/recipes/{current["id"]}";
+        var edit = JsonSerializer.SerializeToNode(draft)!.AsObject();
+        edit.Remove("adaptationNotes");
+        var response = await api.Admin.PutAsJsonAsync($"{resource}?version={current["version"]}", edit, ct);
+        var updated = (await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>(ct))!["recipe"]!;
+        Assert.Equal(draft.adaptationNotes, (string?)updated["adaptationNotes"]);
+        edit["adaptationNotes"] = "";
+        response = await api.Admin.PutAsJsonAsync($"{resource}?version={updated["version"]}", edit, ct);
+        updated = (await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>(ct))!["recipe"]!;
+        Assert.Null(updated["adaptationNotes"]);
+        var first = await api.Reader.GetFromJsonAsync<JsonObject>($"{resource}?revision=1", ct);
+        Assert.Equal(draft.adaptationNotes, (string?)first!["recipe"]!["adaptationNotes"]);
     }
 }

@@ -181,6 +181,7 @@ class WeekView(HomeAssistantView):
             elif action == "recipe":
                 recipe = await client.recipe(str(UUID(request.query["id"])), int(request.query["revision"]))
                 result = {"name": recipe["recipe"]["name"], "servings": recipe["recipe"]["baseServings"],
+                          **{k: recipe["recipe"][k] for k in ("sourceSlug", "sourceCredit", "adaptationNotes") if k in recipe["recipe"]},
                           "ingredients": recipe["ingredients"], "steps": recipe["steps"]}
             elif action == "weights":
                 if write:

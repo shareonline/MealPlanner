@@ -102,6 +102,7 @@ public sealed class LocalAgentWorkflowTests
         api.Sources.Intercept = _ => throw new InvalidOperationException("No remote fetch is needed after offering the recipes.");
         var menu = new { recipes = Enumerable.Range(1,7).Select(i => new {
             name = $"Local dinner {i}", sourceSlug=(string?)sources[i-1]!["sourceSlug"], baseServings = 2, preparationMinutes = 10, cookingMinutes = 10,
+            adaptationNotes = $"Added Vegetable {i}.",
             nutritionPerServing = new { calories = 500, proteinGrams = 40 }, ingredients = new[] {
                 new {name = "Beans", quantity = 200, unit = "Gram"}, new {name=$"Vegetable {i}",quantity=1,unit="Piece"} }, steps = new[] {"Chop the vegetable.","Simmer and serve."}
         }) };

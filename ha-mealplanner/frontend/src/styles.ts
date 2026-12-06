@@ -22,6 +22,8 @@ export const styles = css`
   .week-table th {width:32%;font-weight:550}
   .week-table tr[aria-current=date] th {color:var(--mp-accent);border-inline-start:3px solid var(--mp-accent);padding-inline-start:9px}
   .week-table button {display:block;text-align:start;border:0;background:transparent;padding:5px 0;color:var(--mp-ink)}
+  .week-table td.day-action {width:1%;padding:0;text-align:end}
+  .day-action button {display:inline-grid;place-items:center;width:44px;height:44px;color:var(--mp-accent);--mdc-icon-size:20px}
   .week-table small {display:block;color:var(--mp-muted)}
   button {font:inherit;color:inherit;cursor:pointer} button:focus-visible {outline:3px solid var(--mp-accent);outline-offset:3px}
   .hero {border:1px solid var(--mp-line);border-radius:14px;overflow:hidden;display:grid;background:var(--mp-wash)}

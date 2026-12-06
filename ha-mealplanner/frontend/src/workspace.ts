@@ -9,11 +9,12 @@ import {addDays, isoWeek, planningWeek, label, number, prettyDate, words} from "
 import {aiForm, householdForm, usersForm} from "./kitchen-forms";
 import type {Connection, Household, Member, Membership} from "./kitchen-forms";
 import {managementView} from "./management";
-import type {Hass, Meal, Week} from "./model";
+import type {Hass, Meal, RecipeSource, Week} from "./model";
+import {photoCredit} from "./photo";
 
 interface Ingredient {name:string; quantity:number|null; unit:string}
 interface FoundRecipe {id:string; name:string; revision:number}
-interface LibraryRecipe {name:string; servings:number; ingredients:Ingredient[]; steps:string[]}
+interface LibraryRecipe extends RecipeSource {name:string; servings:number; ingredients:Ingredient[]; steps:string[]}
 interface TestRecipe {name:string; baseServings:number; ingredients:Ingredient[]; steps:string[]}
 type Section = "settings" | "ingredients" | "search" | "connection" | "household" | "members" | "manage";
 interface PendingJob {id:string; start:string}
@@ -498,7 +499,8 @@ class MealPlannerWorkspace extends LitElement {
   private search() {
     if (this.recipe) return html`<section>
       <button @click=${() => {this.recipe = undefined; this.requestUpdate();}}>‹ ${this.t.backResults}</button>
-      <h3>${this.recipe.name}</h3><p>${this.recipe.servings} ${this.t.servings}</p>${this.ingredientList(this.recipe.ingredients)}
+        <h3>${this.recipe.name}</h3>${photoCredit(this.recipe,this.hass.language.startsWith("en"))}
+        <p>${this.recipe.servings} ${this.t.servings}</p>${this.ingredientList(this.recipe.ingredients)}
       <ol>${this.recipe.steps.map(step => html`<li>${step}</li>`)}</ol></section>`;
     return html`<section><form class="search-form" @submit=${(event:Event) => {
       event.preventDefault();

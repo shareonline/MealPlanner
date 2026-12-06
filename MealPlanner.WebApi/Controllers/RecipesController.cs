@@ -72,6 +72,8 @@ public sealed class RecipesController(RecipeService recipes, AiKitchen ai, Setti
                 if (source is null) continue;
                 var result = await ai.SuggestRecipeAsync(prompt.Description + exclusions + PhotoRecipeCatalog.Instructions([source]), household, ct);
                 if (!TryValidateModel(result)) throw new PlannerException(502, "AI returnerede en ufuldstændig opskrift.");
+                if (result.AdaptationNotes is null)
+                    throw new PlannerException(502, "AI-svaret mangler oplysninger om tilpasninger fra originalopskriften.");
                 try { return await library.SaveAsync(result, [source], ct); }
                 catch (PlannerException ex) when (ex.Status is 409 or 422) { }
             }

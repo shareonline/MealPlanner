@@ -10,7 +10,7 @@ export interface Meal {
 export interface Week {
   mealplanner_week: boolean; mealplanner_language?:string; today: string; start_date: string; end_date: string; meals: Meal[];
 }
-export interface RecipeSource {sourceSlug?:string; sourceCredit?:{name:string;url:string;license?:string|null;licenseUrl?:string|null}}
+export interface RecipeSource {sourceSlug?:string; adaptationNotes?:string|null; sourceCredit?:{name:string;url:string;license?:string|null;licenseUrl?:string|null}}
 export interface RecipeDetail {
   recipe: RecipeSource & { name: string; description: string; baseServings: number; preparationMinutes: number;
     cookingMinutes: number; difficulty: string; tags: string[]; nutritionPerServing: Nutrition };
@@ -69,6 +69,7 @@ export function number(value: number, locale: string, digits = 1) {
   return new Intl.NumberFormat(locale, {maximumFractionDigits: digits}).format(value);
 }
 const en = {
+  editDay:"Edit",
   title:"Meal plan", tonight:"Today's dinner", week:"This week's meals", average:"Average per meal",
   unplanned:"No meal planned", current:"This week", next:"Next week", generate:"Generate week", settings:"Preferences",
   source:"Recipe source", library:"Recipe library", provider:"Saved AI connection", agent:"Local Codex or Claude", auto:"Local agent, then saved AI connection",
@@ -104,6 +105,7 @@ const en = {
   show_recipe_dialog:"Open recipe details", highlight_today:"Highlight today", weekly:"Week"
 };
 const da: typeof en = {
+  editDay:"Redigér",
   title:"Madplan", tonight:"Dagens aftensmad", week:"Ugens måltider", average:"Gennemsnit pr. måltid",
   unplanned:"Intet måltid planlagt", current:"Denne uge", next:"Næste uge", generate:"Generér uge", settings:"Indstillinger",
   source:"Opskriftskilde", library:"Opskriftsbibliotek", provider:"Gemt AI-forbindelse", agent:"Lokal Codex eller Claude", auto:"Lokal agent, ellers gemt AI-forbindelse",

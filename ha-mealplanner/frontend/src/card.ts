@@ -86,12 +86,14 @@ export class MealPlannerCard extends LitElement {
         const date = addDays(data.start_date, i);
         const meals = data.meals.filter(m => m.date === date);
         return html`<tr aria-current=${date === data.today ? "date" : nothing}>
-          <th scope="row">${this.config?.edit_days ? html`<button class="weekday" @click=${() =>
-            this.dispatchEvent(new CustomEvent("edit-day", {detail:date,bubbles:true,composed:true}))}>
-            ${prettyDate(date, this.locale, {weekday:"long"})} ✎</button>` : html`<span class="weekday">${prettyDate(date, this.locale, {weekday:"long"})}</span>`}
+          <th scope="row"><span class="weekday">${prettyDate(date, this.locale, {weekday:"long"})}</span>
             <small>${prettyDate(date, this.locale, {day:"numeric",month:"short"})}</small></th>
           <td>${meals.length ? meals.map(m => html`<button @click=${() => this.openMeal(m)}>${m.name}
-            <small>${label(this.t, m.type)}</small></button>`) : html`<span class="muted">${this.t.unplanned}</span>`}</td></tr>`;
+            <small>${label(this.t, m.type)}</small></button>`) : html`<span class="muted">${this.t.unplanned}</span>`}</td>
+          ${this.config?.edit_days ? html`<td class="day-action"><button
+            aria-label=${this.t.editDay + " " + prettyDate(date, this.locale, {weekday:"long",day:"numeric",month:"long"})}
+            @click=${() => this.dispatchEvent(new CustomEvent("edit-day", {detail:date,bubbles:true,composed:true}))}>
+            <ha-icon icon="mdi:pencil-outline" aria-hidden="true"></ha-icon></button></td>` : nothing}</tr>`;
       })}</tbody></table>`;
   }
   private week(data: Week) {

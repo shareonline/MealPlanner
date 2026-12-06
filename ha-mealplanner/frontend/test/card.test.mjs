@@ -26,6 +26,7 @@ before(async () => {
         if (failRecipe) {res.writeHead(502); return res.end();}
         res.setHeader("Content-Type","application/json");
         return res.end(JSON.stringify({recipe:{name:"Supper",description:"A winter dinner",baseServings:2,preparationMinutes:10,
+          sourceSlug:"winter-dinner",adaptationNotes:req.url.endsWith("/2/recipe")?"Kartoflerne er omregnet fra pund til gram.":null,
           cookingMinutes:15,difficulty:"Easy",tags:[],nutritionPerServing:{calories:500,proteinGrams:40,carbohydrateGrams:50,fatGrams:10}},
           ingredients:[{name:"Kartofler",quantity:250,unit:"Gram"},{name:"Salt",quantity:null,unit:"ToTaste"}],steps:["Cook and serve."]}));
       }
@@ -71,11 +72,14 @@ test("mobile dinner, real decoded photos, pinned recipe, batch-scaled ingredient
     await page.getByRole("dialog").getByText("500 g",{exact:true}).waitFor();
     await page.getByRole("dialog").getByText("efter smag").waitFor();
     await page.getByText("Cook and serve.").waitFor();
+    await page.getByText(/Kartoflerne er omregnet fra pund til gram/).waitFor();
     assert(requests.some(p => p.endsWith("/2/recipe")));
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({state:"detached"});
     await page.getByRole("button",{name:/Chili con carne/}).click();
     await page.getByRole("dialog").getByText("Kartofler").waitFor();
+    await page.getByRole("link",{name:"Originalopskrift og foto fra Food Hero"}).waitFor();
+    assert.equal(await page.getByRole("dialog").getByText("Tilpasninger",{exact:true}).count(),0);
     assert(requests.some(p => p.endsWith("/1/recipe")));
   } finally {await page.close();}
 });
@@ -426,12 +430,14 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
     await codexTest.click();
     await page.getByRole("alert").filter({hasText:"Containerens Codex-agent er offline"}).waitFor();
     assert.equal(await page.getByText("Rør farsen.").count(),0);
-    await page.getByRole("button",{name:/lørdag ✎/i}).click();
+    const editSaturday = page.getByRole("button",{name:/Redigér lørdag/i});
+    assert.ok(await editSaturday.evaluate(button => Math.abs(button.getBoundingClientRect().right - button.closest("tr").getBoundingClientRect().right) < 1));
+    await editSaturday.click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Flyt eller byt med").selectOption("2026-12-06");
     await dialog.getByRole("button",{name:"Byt dage"}).click();
     await page.getByText("Ugeplanen er opdateret.").waitFor();
-    await page.getByRole("button",{name:/søndag ✎/i}).click();
+    await page.getByRole("button",{name:/Redigér søndag/i}).click();
     await dialog.getByRole("button",{name:"Find en ny ret"}).click();
     await page.getByText("Ugeplanen er opdateret.").waitFor();
     await page.getByRole("button",{name:"Generér ugen igen"}).click();

@@ -26,6 +26,7 @@ internal sealed class RecipeRevisionConfiguration : IEntityTypeConfiguration<Rec
         b.HasKey(x => new { x.RecipeId, x.Number });
         b.Property(x => x.Name).HasMaxLength(200);
         b.Property(x => x.Description).HasMaxLength(2000);
+        b.Property(x => x.AdaptationNotes).HasMaxLength(2000);
         b.Property(x => x.Difficulty).HasConversion<string>().HasMaxLength(32);
         b.HasIndex(x => x.Name);
         b.ComplexProperty(x => x.NutritionPerServing);

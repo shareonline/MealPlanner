@@ -54,6 +54,8 @@ public sealed class WeekKitchen(PhotoRecipeCatalog catalog, RecipeService recipe
             validator.Validate(validation, null, "", menu);
             if (!validation.ModelState.IsValid || menu.Recipes.Length != days || menu.Recipes.Any(r => r is null))
                 throw new PlannerException(502, "AI-udbyderen returnerede en ufuldstændig madplan.");
+            if (options != null && menu.Recipes.Any(r => r.AdaptationNotes is null))
+                throw new PlannerException(502, "AI-svaret mangler oplysninger om tilpasninger fra originalopskriften.");
             try { await recipes.EnsureNewAsync(menu.Recipes, ct); return (menu, origin); }
             catch (PlannerException ex) when (ex.Status == 409 && attempt == 0)
             {

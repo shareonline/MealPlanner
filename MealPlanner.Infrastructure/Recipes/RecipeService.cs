@@ -14,7 +14,7 @@ public sealed class RecipeService(PlannerDbContext db, TimeProvider clock)
     internal static readonly Expression<Func<RecipeRevision, RecipeCard>> Card = r => new RecipeCard(
         r.RecipeId, r.Number, r.Recipe.Version, r.Name, r.Description, r.BaseServings, r.PreparationMinutes,
         r.CookingMinutes, r.Difficulty, r.NutritionPerServing, r.Tags, r.EstimatedCostDkkPerServing, r.SeasonMonths, r.Recipe.Favorite, r.Recipe.Rating,
-        r.Recipe.Image == null ? null : "/api/recipes/" + r.RecipeId + "/image", r.Recipe.IsStandard, r.Recipe.SourceSlug);
+        r.Recipe.Image == null ? null : "/api/recipes/" + r.RecipeId + "/image", r.Recipe.IsStandard, r.Recipe.SourceSlug, r.AdaptationNotes);
 
     internal IQueryable<RecipeRevision> Latest => db.RecipeRevisions.AsNoTracking().Where(r => r.Number == r.Recipe.LatestNumber);
 
@@ -105,10 +105,15 @@ public sealed class RecipeService(PlannerDbContext db, TimeProvider clock)
         var recipe = id is Guid key ? await ForUpdateAsync(key, version, ct) :
             new Recipe { IsStandard = !generated, SourceSlug = verifiedSource };
         if (id is null) db.Add(recipe);
+        var notes = recipe.SourceSlug is null ? null : input.AdaptationNotes?.Trim();
+        if (recipe.SourceSlug != null && id.HasValue && notes is null)
+            notes = await db.RecipeRevisions.Where(r => r.RecipeId == recipe.Id && r.Number == recipe.LatestNumber)
+                .Select(r => r.AdaptationNotes).SingleAsync(ct);
         var revision = new RecipeRevision
         {
             Recipe = recipe, Number = ++recipe.LatestNumber, CreatedUtc = clock.GetUtcNow().UtcDateTime,
             Name = input.Name.Trim(), Description = input.Description.Trim(), BaseServings = input.BaseServings,
+            AdaptationNotes = string.IsNullOrEmpty(notes) ? null : notes,
             PreparationMinutes = input.PreparationMinutes, CookingMinutes = input.CookingMinutes, Difficulty = input.Difficulty,
             EstimatedCostDkkPerServing = input.EstimatedCostDkkPerServing, SeasonMonths = input.SeasonMonths.Distinct().Order().ToArray(),
             NutritionPerServing = input.NutritionPerServing, Tags = input.Tags.Select(t => t.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()

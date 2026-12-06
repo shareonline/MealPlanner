@@ -98,6 +98,8 @@ class Management extends LitElement {
       <form @submit=${(e:Event)=>{e.preventDefault();void this.run(save);}}>
       ${this.field(t.recipeName,r.name||"",v=>r.name=v,"text",true)}
       <label class="wide">${tr("Beskrivelse","Description")}<textarea .value=${r.description} @input=${(e:Event)=>r.description=(e.target as HTMLTextAreaElement).value}></textarea></label>
+      ${r.sourceSlug ? html`<label class="wide">${tr("Tilpasninger fra originalopskriften","Changes from the original recipe")}
+        <textarea maxlength="2000" .value=${r.adaptationNotes ?? ""} @input=${(e:Event)=>r.adaptationNotes=(e.target as HTMLTextAreaElement).value}></textarea></label>` : nothing}
       ${this.field(t.servings,r.baseServings,v=>r.baseServings=Number(v),"number",true,1)}
       ${this.field(t.prep+" (min)",r.preparationMinutes,v=>r.preparationMinutes=Number(v),"number",true,0)}
       ${this.field(t.cook+" (min)",r.cookingMinutes,v=>r.cookingMinutes=Number(v),"number",true,0)}
@@ -162,8 +164,8 @@ class Management extends LitElement {
       ${(!rec||this.edit)?html`<button @click=${()=>void this.run(async()=>{this.reset();if(rec)this.detail=blankRecipe();else{await this.recipeChoices();this.menu={id:"",version:"",startDate:today,endDate:addDays(today,6),status:"Draft",meals:[this.newSlot(today)]};}})}>
         ${rec?tr("Ny opskrift","New recipe"):tr("Ny plan","New plan")}</button>`:nothing}</div>
       ${this.detail || this.menu ? html`<button @click=${()=>this.reset()}>‹ ${tr("Tilbage til listen","Back to list")}</button>
-        ${this.detail?html`${this.thumbnail?html`<figure><img class="photo" src=${"data:image/webp;base64,"+this.thumbnail} alt=${this.detail.recipe.name||""}>
-          ${this.detail.recipe.sourceSlug?html`<figcaption>${photoCredit(this.detail.recipe,this.language.startsWith("en"))}</figcaption>`:nothing}</figure>`:nothing}
+        ${this.detail?html`${this.thumbnail?html`<figure><img class="photo" src=${"data:image/webp;base64,"+this.thumbnail} alt=${this.detail.recipe.name||""}></figure>`:nothing}
+          ${photoCredit(this.detail.recipe,this.language.startsWith("en"),!this.edit)}
           ${keyed(this.detail,this.recipeEditor(this.detail))}`:this.planEditor(this.menu!)}`:html`
       ${rec?html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();this.term=String(new FormData(e.target as HTMLFormElement).get("q"));this.page=1;void this.run(()=>this.load());}}>
         <label>${tr("Søg i biblioteket","Search library")}<input type="search" name="q" .value=${this.term}></label>
@@ -190,8 +192,8 @@ class Management extends LitElement {
     </fieldset>${this.message||this.busy?html`<p role=${this.failed?"alert":"status"}>${this.busy?words(this.language).working:this.message}</p>`:nothing}`;
   }
 }
-if(!customElements.get("mealplanner-management-v18"))customElements.define("mealplanner-management-v18",Management);
+if(!customElements.get("mealplanner-management-v19"))customElements.define("mealplanner-management-v19",Management);
 export function managementView(language:string,edit:boolean,call:Api) {
-  return html`<mealplanner-management-v18 .language=${language} .edit=${edit} .call=${call}></mealplanner-management-v18>`;
+  return html`<mealplanner-management-v19 .language=${language} .edit=${edit} .call=${call}></mealplanner-management-v19>`;
 }
 
