@@ -51,7 +51,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /usr/local/sbi
 | `mealplanner update --reboot` | Installs the latest stable GitHub release, verifies its SHA-256 digest, restarts the API, checks an authenticated database-backed request, then reboots the guest. The current version exits without rebooting. |
 | `mealplanner update` | Performs the same upgrade and health check, keeping the guest running. |
 | `mealplanner ai openai` / `anthropic` / `off` | Configures the text model and provider key interactively, or disables provider-based text generation. |
-| `mealplanner auto-update on` | Enables a nightly update at 04:00–04:15 in the guest's time zone with reboot after a successful upgrade. Missed checks run after startup. |
+| `mealplanner auto-update on` | Checks for updates at 04:00, 10:00, 16:00 and 22:00 in the guest's time zone, with a random delay of up to 15 minutes. A successful upgrade reboots the guest. If a check was missed, the timer catches up after startup. |
 | `mealplanner auto-update off` / `status` | Disables the timer or shows its status. Scheduled updates are off by default. |
 | `mealplanner database external` / `local` | Selects the database, restarts the API, and verifies the new connection. A failed health check restores the previous settings. |
 | `mealplanner key show admin` / `read` | Displays the selected key in the root terminal. |

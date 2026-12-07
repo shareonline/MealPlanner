@@ -1,8 +1,8 @@
 [Unit]
-Description=Check for a stable MealPlanner release each night
+Description=Check for a stable MealPlanner release four times a day
 
 [Timer]
-OnCalendar=*-*-* 04:00:00
+OnCalendar=*-*-* 04,10,16,22:00:00
 RandomizedDelaySec=15min
 Persistent=true
 

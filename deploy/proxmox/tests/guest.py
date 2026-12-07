@@ -1,6 +1,7 @@
 """Exercise the release in Debian systemd with a simulated personal Codex login."""
 from uuid import uuid4
 import hashlib
+import configparser
 import json
 import time
 import importlib.machinery
@@ -214,6 +215,13 @@ with patch.object(m, "run", local_run), patch.object(m, "latest", return_value=(
     assert status(initial["Authentication"]["ReadToken"]) == 200
     m.main(["auto-update", "on"])
     original_run("systemctl", "is-enabled", "--quiet", m.TIMER)
+    timer = configparser.ConfigParser()
+    timer.read(Path("/etc/systemd/system") / m.TIMER)
+    schedule = subprocess.check_output(
+        ["systemd-analyze", "calendar", "--base-time=2026-01-15 00:00:00", "--iterations=5", timer["Timer"]["OnCalendar"]],
+        text=True, env=dict(os.environ, TZ="UTC", LC_ALL="C"))
+    for when in ("15 04", "15 10", "15 16", "15 22", "16 04"):
+        assert f"2026-01-{when}:00:00" in schedule, schedule
     m.main(["auto-update", "off"])
 
     # Run a second database through TCP/password auth, as with a separate PostgreSQL CT.
