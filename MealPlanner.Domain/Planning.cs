@@ -54,6 +54,10 @@ public sealed class PlannerSettings
     public int WeekdayMinutes { get; set; } = 35;
     public int WeekendMinutes { get; set; } = 90;
     public string Preferences { get; set; } = "";
+    public static IReadOnlyList<string> BuiltInSources { get; } = Array.AsReadOnly(new[] { "mummum.dk", "foodhero.org", "makebetterfood.com" });
+    public string[] RecipeSources { get; set; } = BuiltInSources.ToArray();
+    public IReadOnlyList<string> BuiltInRecipeSources => BuiltInSources;
+    public string[] DisabledRecipeSources { get; set; } = [];
     public int RyeBreadDays { get; set; } = 1;
     public string[] PreferredIngredients { get; set; } = [];
     public string[] AvoidedIngredients { get; set; } = [];

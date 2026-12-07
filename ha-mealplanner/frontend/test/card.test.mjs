@@ -698,7 +698,8 @@ test("household settings, member roles and recipe creation use the management AP
       document.querySelector("mealplanner-week-card").replaceWith(panel);
       const household={version:"v1",timeZoneId:"Europe/Copenhagen",weekStartsOn:"Monday",servings:2,days:7,weekdayMinutes:30,
         weekendMinutes:60,minCalories:400,maxCalories:700,minProtein:30,maxProtein:55,ryeBreadDays:1,preferences:"",preferredIngredients:[],
-        avoidedIngredients:[],lessOftenIngredients:[],avoidedRecipes:[],sameSourcePhotosOnly:false};
+        recipeSources:["mummum.dk","foodhero.org","makebetterfood.com"],builtInRecipeSources:["mummum.dk","foodhero.org","makebetterfood.com"],
+        disabledRecipeSources:[],avoidedIngredients:[],lessOftenIngredients:[],avoidedRecipes:[],sameSourcePhotosOnly:false};
       const membership={users:[{id:"1",name:"Anna"}],grants:[]};
       const illustrated={recipe:{id:"found",version:"v1",name:"Bønnegryde",description:"",baseServings:2,preparationMinutes:10,
         cookingMinutes:15,difficulty:"Easy",nutritionPerServing:{calories:500},tags:[],seasonMonths:[],favorite:false,isStandard:false,
@@ -726,6 +727,12 @@ test("household settings, member roles and recipe creation use the management AP
     });
     await page.getByRole("button",{name:"Husstand",exact:true}).click();
     await page.getByLabel("Antal portioner").fill("4");
+    await page.getByLabel("Ny opskriftskilde").fill("https://madblog.dk/");
+    await page.getByRole("button",{name:"Tilføj kilde"}).click();
+    await page.getByRole("button",{name:"Flyt op · madblog.dk"}).click();
+    await page.getByLabel("Food Hero",{exact:true}).uncheck();
+    assert.equal(await page.getByRole("button",{name:"Fjern · mummum.dk"}).count(),0);
+    await page.locator("textarea[name=preferences]").fill("Simple hverdagsretter");
     const sameSource = page.getByLabel(/Brug kun billeder fra opskriftens kilde/);
     assert.equal(await sameSource.isChecked(),false);
     await sameSource.check();
@@ -734,6 +741,10 @@ test("household settings, member roles and recipe creation use the management AP
     await page.getByLabel("Undgå opskrifter").fill("Risengrød");
     await page.getByRole("button",{name:"Gem husstand"}).click();
     await page.getByText("Indstillingerne er gemt.").waitFor();
+    const savedHousehold=await page.evaluate(()=>window.writes.find(w=>w.action==="household").body);
+    assert.deepEqual(savedHousehold.recipeSources,["mummum.dk","foodhero.org","madblog.dk","makebetterfood.com"]);
+    assert.deepEqual(savedHousehold.disabledRecipeSources,["foodhero.org"]);
+    assert.equal(savedHousehold.preferences,"Simple hverdagsretter");
     await page.getByRole("button",{name:"Brugeradgang",exact:true}).click();
     await page.getByLabel("Anna").selectOption("Editor");
     await page.getByRole("button",{name:"Gem rolle"}).click();

@@ -42,6 +42,16 @@ public sealed class SettingsService(PlannerDbContext db, TimeProvider clock)
         settings.WeekdayMinutes = input.WeekdayMinutes;
         settings.WeekendMinutes = input.WeekendMinutes;
         settings.Preferences = input.Preferences.Trim();
+        if (input.RecipeSources != null || input.DisabledRecipeSources != null)
+        {
+            var sources = input.RecipeSources ?? settings.RecipeSources;
+            var disabled = input.DisabledRecipeSources ?? settings.DisabledRecipeSources;
+            if (sources.Any(host => !RecipeCredit.ValidHost(host)) || sources.Distinct().Count() != sources.Length ||
+                PlannerSettings.BuiltInSources.Except(sources).Any() || disabled.Except(sources).Any())
+                throw PlannerException.Invalid("Brug unikke offentlige domæner. Indbyggede kilder kan deaktiveres.");
+            settings.RecipeSources = sources;
+            settings.DisabledRecipeSources = disabled.Distinct().ToArray();
+        }
         settings.RyeBreadDays = input.RyeBreadDays;
         settings.PreferredIngredients = input.PreferredIngredients.Select(i => i.Trim().ToLowerInvariant()).Distinct().ToArray();
         static string[] Names(string[] entries) => entries.Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();

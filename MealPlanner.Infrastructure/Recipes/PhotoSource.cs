@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using MealPlanner.Application;
@@ -11,9 +12,28 @@ internal sealed record PhotoSource(string Host, string Index)
 {
     internal static readonly PhotoSource FoodHero = new("foodhero.org", "https://foodhero.org/sitemap.xml");
     internal static readonly PhotoSource MakeBetterFood = new("makebetterfood.com", "https://www.makebetterfood.com/recipes/entrees/");
-    internal static readonly PhotoSource[] All = [FoodHero, MakeBetterFood];
-    internal static PhotoSource ForKey(string key) => key.StartsWith(RecipeCredit.MakeBetterFoodPrefix, StringComparison.Ordinal)
-        ? MakeBetterFood : FoodHero;
+    internal static PhotoSource FromHost(string host) => host switch {
+        "foodhero.org" => FoodHero, "makebetterfood.com" => MakeBetterFood,
+        "mummum.dk" => new(host, "https://mummum.dk/wp-json/wp/v2/posts?categories=12&per_page=100&_fields=link"),
+        _ => new(host, $"https://{host}/wp-json/wp/v2/posts?per_page=100&_fields=link")
+    };
+
+    internal string? ToKey(Uri uri)
+    {
+        if (!Trusted(uri) || uri.Query.Length > 0 || uri.Fragment.Length > 0) return null;
+        var path = uri.AbsolutePath;
+        string key;
+        if (this == FoodHero || this == MakeBetterFood)
+        {
+            var parts = path.Trim('/').Split('/');
+            if (parts.Length != 2 || parts[0] != "recipes" || parts[1].Contains('_')) return null;
+            key = (this == FoodHero ? "" : RecipeCredit.MakeBetterFoodPrefix) + parts[1];
+        }
+        else key = "web_" + uri.Host + path.Replace('/', '~');
+        return RecipeCredit.FromSlug(key) != null ? key : null;
+    }
+
+    internal bool Owns(string key) => RecipeCredit.FromSlug(key) is {} credit && Trusted(new Uri(credit.Url));
 
     private static Regex Pattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.Singleline,
         TimeSpan.FromSeconds(1));
@@ -22,19 +42,33 @@ internal sealed record PhotoSource(string Host, string Index)
     private static readonly Regex Steps = Pattern("""<li\b[^>]*\bclass=["'](ingredient|direction)\b[^"']*["'][^>]*>(.*?)</li>""");
     private static readonly Regex ImageTag = Pattern("""(?:<a\b[^>]*\bhref=["'](?<full>[^"']+)["'][^>]*>\s*)?<img\b(?=[^>]*\bitemprop=["']image["'])[^>]*\bsrc=["'](?<display>[^"']+)["']""");
     private static readonly Regex Tags = Pattern("<[^>]+>");
+    private static readonly Regex PageLinks = Pattern("""<a\b[^>]*?\shref\s*=\s*["'](?<url>[^"'#]+)["']""");
+
+    internal string[] LinkedRecipes(string html, Uri index) => PageLinks.Matches(html)
+        .Select(match => Uri.TryCreate(index, WebUtility.HtmlDecode(match.Groups["url"].Value), out var uri) ? ToKey(uri) : null)
+        .OfType<string>().Distinct().Take(150).ToArray();
 
     internal bool Trusted(Uri uri) => uri.Scheme == "https" && (uri.Host == Host || uri.Host == "www." + Host)
         && uri.IsDefaultPort && uri.UserInfo.Length == 0;
 
     internal string[] Keys(string body)
     {
+        if (this != FoodHero && this != MakeBetterFood)
+        {
+            using var index = JsonDocument.Parse(body);
+            if (index.RootElement.ValueKind != JsonValueKind.Array) return [];
+            return index.RootElement.EnumerateArray().Select(entry => entry.ValueKind == JsonValueKind.Object &&
+                entry.TryGetProperty("link", out var link) && link.ValueKind == JsonValueKind.String &&
+                Uri.TryCreate(link.GetString(), UriKind.Absolute, out var uri) ? ToKey(uri) : null)
+                .OfType<string>().Distinct().ToArray();
+        }
         if (this == MakeBetterFood)
             return IndexLink.Matches(body).Select(m => RecipeCredit.MakeBetterFoodPrefix + m.Groups[1].Value)
                 .Where(k => RecipeCredit.FromSlug(k) != null).Distinct().ToArray();
         XNamespace ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
         return XDocument.Parse(body).Descendants(ns + "loc").Select(n =>
             Uri.TryCreate(n.Value, UriKind.Absolute, out var uri) && Trusted(uri) && uri.AbsolutePath.StartsWith("/recipes/", StringComparison.Ordinal)
-                ? uri.AbsolutePath[9..].TrimEnd('/') : "").Where(k => RecipeCredit.FromSlug(k) != null && ForKey(k) == FoodHero)
+                ? ToKey(uri) : null).OfType<string>()
             .Distinct().ToArray();
     }
 

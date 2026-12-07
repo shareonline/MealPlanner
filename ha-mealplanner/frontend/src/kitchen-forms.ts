@@ -1,6 +1,7 @@
 import {html, nothing} from "lit";
 import type {TemplateResult} from "lit";
 import {prettyDate} from "./model";
+import {sourceEditor, type RecipeSourceEditor} from "./source-editor";
 import {version} from "../../../custom_components/mealplanner/manifest.json";
 
 export type Translate = (danish:string, english:string) => string;
@@ -25,6 +26,7 @@ export interface Household {
   version:string; timeZoneId:string; weekStartsOn:string; preferences:string; preferredIngredients:string[];
   avoidedIngredients?:string[]; lessOftenIngredients?:string[]; avoidedRecipes?:string[];
   sameSourcePhotosOnly?:boolean;
+  recipeSources?:string[]; disabledRecipeSources?:string[]; builtInRecipeSources?:string[];
   scheduleEnabled:boolean; days:number; servings:number; weekdayMinutes:number; weekendMinutes:number; minCalories:number;
   maxCalories:number; minProtein:number; maxProtein:number; ryeBreadDays:number;
 }
@@ -103,7 +105,8 @@ export function householdForm(s:Household, tr:Translate, locale:string, save:(bo
   ] as const;
   return html`<section><h3>${tr("Husstand","Household")}</h3><form class="detail-form" @submit=${(e:SubmitEvent)=>{
     const f = formValues(e);
-    save({...f, ...Object.fromEntries(numbers.map(([k])=>[k, Number(f[k])])), version:s.version,
+    const sources = (e.currentTarget as HTMLFormElement).querySelector<RecipeSourceEditor>("[data-source-editor]");
+    save({...f, ...sources?.selection, ...Object.fromEntries(numbers.map(([k])=>[k, Number(f[k])])), version:s.version,
       sameSourcePhotosOnly:f.sameSourcePhotosOnly==="on",
       ...Object.fromEntries(lists.filter(([key])=>key in f).map(([key])=>[key,f[key].split("\n").map(i=>i.trim()).filter(Boolean)])),
       preferredIngredients:f.preferredIngredients.split(",").map(i=>i.trim()).filter(Boolean),scheduleEnabled:f.scheduleEnabled==="on"});
@@ -112,7 +115,10 @@ export function householdForm(s:Household, tr:Translate, locale:string, save:(bo
     <label>${tr("Ugens første dag","First day of week")}<select name="weekStartsOn">${weekdays.map((day,i)=>
       html`<option value=${day} ?selected=${s.weekStartsOn===day}>${prettyDate("2026-12-"+String(7+i).padStart(2,"0"),locale,{weekday:"long"})}</option>`)}</select></label>
     ${numbers.map(([key,da,en,min,max])=>html`<label>${tr(da,en)}<input name=${key} type="number" step="1" required min=${min} max=${max} .value=${String(s[key])}></label>`)}
-    <label>${tr("Madønsker","Dietary preferences")}<textarea name="preferences" maxlength="2000" .value=${s.preferences}></textarea></label>
+    ${s.recipeSources ? sourceEditor(s,tr) : nothing}
+    <label class="ai-preferences">${tr("Faste ønsker til AI","Household instructions for AI")}<textarea name="preferences" rows="3" maxlength="2000"
+      placeholder=${tr("Fx simple hverdagsretter med få ingredienser.","For example, simple weekday dinners with few ingredients.")} .value=${s.preferences}></textarea>
+      <small>${tr("Bruges, når AI søger, foreslår eller opdaterer opskrifter.","Used when AI searches for, suggests or updates recipes.")}</small></label>
     <label>${tr("Foretrukne ingredienser (adskilt med komma)","Preferred ingredients (comma-separated)")}<input name="preferredIngredients" .value=${s.preferredIngredients.join(", ")}></label>
     ${s.avoidedRecipes ? html`<fieldset class="suggestion-lists"><legend>${tr("Fravalg","Suggestion exclusions")}</legend>
       <p>${tr("Skriv ét navn pr. linje. Fjern en linje for at få forslag med navnet igen.","Enter one name per line. Remove a line to allow suggestions with that name again.")}</p>

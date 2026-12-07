@@ -78,6 +78,8 @@ public sealed class SettingsInput : IValidatableObject
     [Range(1, 10080)] public required int WeekdayMinutes { get; init; }
     [Range(1, 10080)] public required int WeekendMinutes { get; init; }
     [MaxLength(2000)] public string Preferences { get; init; } = "";
+    [MaxLength(30)] public string[]? RecipeSources { get; init; }
+    [MaxLength(30)] public string[]? DisabledRecipeSources { get; init; }
     [Range(0, 7)] public int RyeBreadDays { get; init; } = 1;
     [MaxLength(50)] public string[] PreferredIngredients { get; init; } = [];
     [MaxLength(100)] public string[]? AvoidedIngredients { get; init; }

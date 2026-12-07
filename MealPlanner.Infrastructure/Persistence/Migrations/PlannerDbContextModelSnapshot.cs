@@ -17,7 +17,7 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261206181914_WebPhotoCredit";
+    public override string LastMigrationId => "20261207170450_OrderedRecipeSources";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -229,6 +229,10 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Days")
                     .HasColumnType("integer");
 
+                b.PrimitiveCollection<string[]>("DisabledRecipeSources")
+                    .IsRequired()
+                    .HasColumnType("text[]");
+
                 b.PrimitiveCollection<string[]>("LessOftenIngredients")
                     .IsRequired()
                     .HasColumnType("text[]");
@@ -259,6 +263,10 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("integer[]")
                     .HasDefaultValue(new[] { 30, 20, 20, 15, 15 });
+
+                b.PrimitiveCollection<string[]>("RecipeSources")
+                    .IsRequired()
+                    .HasColumnType("text[]");
 
                 b.Property<int>("RyeBreadDays")
                     .HasColumnType("integer");
@@ -306,6 +314,7 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
                         AvoidedIngredients = new string[0],
                         AvoidedRecipes = new string[0],
                         Days = 6,
+                        DisabledRecipeSources = new string[0],
                         LessOftenIngredients = new string[0],
                         MaxCalories = 600,
                         MaxProtein = 50,
@@ -314,6 +323,7 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
                         Preferences = "",
                         PreferredIngredients = new string[0],
                         ProteinWeights = new[] { 30, 20, 20, 15, 15 },
+                        RecipeSources = new[] { "mummum.dk", "foodhero.org", "makebetterfood.com" },
                         RyeBreadDays = 1,
                         SameSourcePhotosOnly = false,
                         ScheduleEnabled = false,

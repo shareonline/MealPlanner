@@ -10,7 +10,7 @@ Brug pilene over madplanen til at bladre en uge tilbage eller frem. Klik på **u
 
 **Planlæg fra biblioteket** er standard. Når AI er tilgængelig, kan du vælge robotknappen **Planlæg ugen med AI**. Knappen viser den gemte udbyder, serverens AI eller en tilsluttet agent. Begge knapper beder om bekræftelse, før de erstatter en udfyldt uge. Åbn blyanten på en dag eller **Vælg en anden aftensmad** på retten for at vælge bibliotek eller AI til den enkelte dag. En administrator kan tilslutte, skifte og teste en udbyder under **AI-forbindelse**.
 
-Ved AI-generering med billeder kontrollerer API'et opskriftssider og fotos, før menuen sendes til AI. Hvis Food Hero er nede eller mangler nye retter med fotos, suppleres udvalget automatisk fra Make Better Food. På hver opskrift kan du åbne den oprindelige kilde. Containeren gemmer kontrollerede kandidater lokalt i op til syv dage. Hvis der stadig mangler brugbare opskrifter til ugen, kan du fortsætte med AI uden billeder eller bruge biblioteket uden AI. Valget gælder kun den aktuelle handling.
+Ved AI-generering med billeder kontrollerer API'et opskriftssider og fotos, før menuen sendes til AI. Under **Husstand → Opskriftskilder** vælger du rækkefølgen. Mummum, Food Hero og Make Better Food er indbyggede kilder. Du kan deaktivere dem, tilføje egne domæner og skrive faste ønsker til AI. På hver opskrift kan du åbne den oprindelige kilde. Containeren gemmer kontrollerede kandidater lokalt i op til syv dage. Hvis der stadig mangler brugbare opskrifter til ugen, kan du fortsætte med AI uden billeder eller bruge biblioteket uden AI. Valget gælder kun den aktuelle handling.
 
 ## Install
 

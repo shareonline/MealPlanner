@@ -226,7 +226,7 @@ class Management extends LitElement {
         <label class="wide">${tr("Upload eget billede","Upload your own photo")}<input type="file" accept="image/*"
           @change=${(e:Event)=>{const el=e.target as HTMLInputElement,file=el.files?.[0];el.value="";
             if(file)void this.run(()=>this.uploadPreview(r,file));}}></label>
-        <label class="wide">${tr("Opskriftslink fra Food Hero eller Make Better Food","Recipe link from Food Hero or Make Better Food")}
+        <label class="wide">${tr("Opskriftslink fra en aktiv kilde","Recipe link from an enabled source")}
           <input name="url" type="url" maxlength="1000" .value=${this.reference?.url||r.sourceCredit?.url||""}></label>
         <button value="source">${tr("Hent oplysninger fra nettet","Fetch recipe information")}</button>
       </form>${this.reference?html`<section><h4><a href=${this.reference.url} target="_blank" rel="noopener">${this.reference.name}</a></h4>

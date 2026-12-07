@@ -15,7 +15,7 @@ const labels:Record<string,[string,string]> = {
   container:["Codex i containeren","Container Codex"],provider_source:["Gemt AI-forbindelse","Saved AI connection"],
   local:["Lokal agent","Local agent"],auto:["Automatisk valg","Automatic selection"],
   photos:["Finder opskrifter med billeder","Finding illustrated recipes"],foodhero:["Tjekker Food Hero","Checking Food Hero"],
-  makebetterfood:["Tjekker Make Better Food","Checking Make Better Food"],photos_ready:["Brugbare opskrifter med fotos","Usable illustrated recipes"],
+  mummum:["Tjekker Mummum","Checking Mummum"],makebetterfood:["Tjekker Make Better Food","Checking Make Better Food"],photos_ready:["Brugbare opskrifter med fotos","Usable illustrated recipes"],
   candidates_checked:["Kandidater undersøgt hos kilden","Candidates checked at this source"],candidates_total:["Brugbare kandidater i alt","Usable candidates so far"],
   cli_quota:["CLI meldte opbrugt kvote","CLI reported exhausted quota"],cli_login:["CLI afviste login","CLI reported an authentication error"],
   cli_rate_limit:["Udbyderen begrænsede antallet af kald","Provider rate limit reached"],

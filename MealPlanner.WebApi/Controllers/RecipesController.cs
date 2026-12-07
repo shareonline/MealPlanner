@@ -61,13 +61,13 @@ public sealed class RecipesController(RecipeService recipes, AiKitchen ai, Setti
         var household = await settings.ReadAsync(ct);
         var exclusions = await recipes.ExclusionPromptAsync(ct);
         var filter = new SuggestionFilter(household);
-        await foreach (var keys in catalog.AvailableSourcesAsync(ct))
+        await foreach (var keys in catalog.AvailableSourcesAsync(ct, search: prompt.Description))
         {
             var available = keys.Where(key => filter.Allows(RecipeCredit.DishSlug(key), key, [])).ToList();
             for (var attempt = 0; attempt < 2 && available.Count > 0; attempt++)
             {
                 string slug;
-                try { slug = await ai.FindRecipeSourceAsync(prompt.Description + SuggestionFilter.Instructions(household), available.ToArray(), ct); }
+                try { slug = await ai.FindRecipeSourceAsync(prompt.Description + SuggestionFilter.Instructions(household), available.ToArray(), ct, household.Preferences); }
                 catch (PlannerException ex) when (ex.Status == 422) { break; }
                 available.Remove(slug);
                 PhotoRecipe? source;
@@ -105,7 +105,8 @@ public sealed class RecipesController(RecipeService recipes, AiKitchen ai, Setti
         var current = await recipes.ReadAsync(id, null, ct);
         if (current.Recipe.Version != input.Version) throw PlannerException.Conflict("Opskriften er ændret. Åbn den igen.");
         var reference = input.Url is null ? null : await catalog.ReadReferenceAsync(input.Url, ct);
-        var result = await ai.ReviseRecipeAsync(input.Draft, input.Description, reference, input.Language == "en" ? "English" : "Danish", ct);
+        var household = await settings.ReadAsync(ct);
+        var result = await ai.ReviseRecipeAsync(input.Draft, input.Description, reference, input.Language == "en" ? "English" : "Danish", ct, household.Preferences);
         if (!TryValidateModel(result)) throw new PlannerException(502, "AI returnerede en ufuldstændig opskrift.");
         return result;
     }

@@ -128,6 +128,13 @@ class MealPlannerWorkspace extends LitElement {
     .detail-form textarea {font:inherit;color:inherit;background:var(--paper);min-height:64px}
     .detail-form p,.detail-form button {grid-column:1/-1}
     .suggestion-lists {grid-column:1/-1;min-width:0;display:grid;gap:8px}
+    [data-source-editor],.ai-preferences {grid-column:1/-1;min-width:0}
+    .source-list {min-width:0;display:grid;gap:10px;border:1px solid var(--divider-color);border-radius:12px;padding:14px}
+    .source-list ol {margin:0;padding:0;list-style:none}
+    .source-list li {display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--divider-color);padding:4px 0}
+    .source-list li label {display:flex;align-items:center;gap:8px;flex:1;min-width:0;overflow-wrap:anywhere}
+    .source-list li button {min-width:40px;padding:6px}
+    .source-list small,.ai-preferences small {color:var(--secondary-text-color);line-height:1.5}
     .photo-policy {display:flex;align-items:flex-start;gap:10px;grid-column:1/-1}
     .photo-policy input {width:20px;min-height:20px;flex-shrink:0}
     .photo-policy small {display:block;color:var(--secondary-text-color);line-height:1.5}

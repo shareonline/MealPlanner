@@ -46,7 +46,7 @@ builder.Services.AddHttpClient<PhotoRecipeCatalog>(client => {
     client.Timeout = TimeSpan.FromSeconds(12);
     client.MaxResponseContentBufferSize = RecipeImageService.MaxBytes;
     client.DefaultRequestHeaders.UserAgent.ParseAdd("MealPlanner (+https://github.com/shareonline/MealPlanner)");
-}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, AutomaticDecompression = System.Net.DecompressionMethods.All });
+}).ConfigurePrimaryHttpMessageHandler(PublicRecipeHttp.Handler);
 builder.Services.AddScoped<PlanService>();
 builder.Services.AddScoped<SettingsService>();
 builder.Services.AddDataProtection().SetApplicationName("MealPlanner");
