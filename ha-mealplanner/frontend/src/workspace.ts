@@ -110,6 +110,9 @@ class MealPlannerWorkspace extends LitElement {
     .renew-options button {display:flex;gap:10px;align-items:center;text-align:start;padding:9px 12px;min-height:52px;line-height:1.3}
     .renew-options strong,.renew-options small {display:block}.renew-options small {font-size:.8rem;font-weight:400;margin-top:3px}
     .renew-options button:not(.primary) ha-icon,.ai-summary ha-icon {color:var(--accent)}
+    .renew-note {grid-column:1/-1;min-width:0}
+    .renew-note summary {cursor:pointer;padding:7px 0;color:var(--secondary-text-color);font-size:.9rem}
+    .renew-note textarea {display:block;width:100%;box-sizing:border-box;resize:vertical;font:inherit;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:10px}
     .ai-summary small {display:block;color:var(--secondary-text-color)}.ai-summary ha-icon {margin-inline-end:6px}
     .day-renew {width:min(420px,90vw);box-sizing:border-box}.day-renew .renew-options {grid-template-columns:1fr}
     .day-renew .day-move {border-top:1px solid var(--line);margin-top:16px;padding-top:12px}
@@ -337,16 +340,18 @@ class MealPlannerWorkspace extends LitElement {
       }
     });
   }
-  private generate(source:string) {
+  private generate(source:string, instructions?:string) {
     const data = this.selectedStart ? this.selectedWeek : this.week;
     if (data?.meals?.length) {
       const origin=source==="library"?this.tr("biblioteket","the library"):aiName(this.planningAi?.target??null,this.tr);
-      if (window.confirm(this.tr(`Erstat ugens aftensmåltider med retter fra ${origin}?`,`Replace this week’s dinners with dishes from ${origin}?`))) this.editWeek("week",undefined,source);
-      return;
+      if (!window.confirm(this.tr(`Erstat ugens aftensmåltider med retter fra ${origin}?`,`Replace this week’s dinners with dishes from ${origin}?`))) return false;
+      this.editWeek("week",undefined,source,instructions);
+      return true;
     }
     this.generating = true;
     this.section = undefined;
-    this.submitPlan("generate", {source,language:this.hass.language,expected:[]});
+    this.submitPlan("generate", {source,language:this.hass.language,expected:[],instructions});
+    return true;
   }
   private get jobKey() {
     return "mealplanner-job-"+this.entity+"-"+(this.hass?.user?.id || "");
@@ -413,13 +418,13 @@ class MealPlannerWorkspace extends LitElement {
       throw Error(reason+(cause?.count ? " "+cause.count : "")+" · "+job.id.slice(0,8));
     }
   }
-  private editWeek(action:"swap"|"day"|"week", target?:string, source="library") {
+  private editWeek(action:"swap"|"day"|"week", target?:string, source="library", instructions?:string) {
     const data = this.selectedStart ? this.selectedWeek : this.week;
     if (!data) return;
     const date = this.day;
     const expected = data.meals.map(slot);
     this.day = undefined; this.section = undefined;
-    this.submitPlan("edit", {action,date,target,expected,source,language:this.hass.language});
+    this.submitPlan("edit", {action,date,target,expected,source,language:this.hass.language,instructions});
   }
   private submitPlan(route:"edit"|"generate", body:Record<string,unknown>, resume?:PendingJob) {
     const start=this.start;
@@ -440,7 +445,7 @@ class MealPlannerWorkspace extends LitElement {
       catch (e) {
         if (!resume && id===this.run && e instanceof Error && e.cause==="photo_source" && body.source!=="library" && body.withPhotos!==false) {
           this.photoFallback=library=>{
-            if (start===this.start) this.submitPlan(route,{...body,source:library?"library":body.source,withPhotos:false});
+            if (start===this.start) this.submitPlan(route,{...body,source:library?"library":body.source,instructions:library?undefined:body.instructions,withPhotos:false});
           };
         }
         throw e;
@@ -511,13 +516,19 @@ class MealPlannerWorkspace extends LitElement {
   private renewalActions(scope:"day"|"week"){
     const tr=this.tr, day=scope==="day", ai=this.planningAi;
     const source=ai?.source;
-    const renew=(source:string)=>day?this.editWeek("day",undefined,source):this.generate(source);
+    const renew=(choice:string,event:Event)=>{
+      const box=(event.currentTarget as HTMLElement).closest(".renew-options")?.querySelector("textarea");
+      const instructions=choice!=="library" ? box?.value.trim() || undefined : undefined;
+      if(day)this.editWeek("day",undefined,choice,instructions);
+      else if(!this.generate(choice,instructions))return;
+      if(box)box.value="";
+    };
     return html`<div class="renew-options">
-      <button type="button" class="primary" ?disabled=${this.busy} @click=${()=>renew("library")}>
+      <button type="button" class="primary" ?disabled=${this.busy} @click=${(e:Event)=>renew("library",e)}>
         <ha-icon aria-hidden="true" icon="mdi:book-open-page-variant-outline"></ha-icon>
         <span><strong>${day?tr("Vælg ret fra biblioteket","Pick dinner from library"):tr("Planlæg fra biblioteket","Plan from library")}</strong>
         <small>${tr("Standard · gemte opskrifter","Default · saved recipes")}</small></span></button>
-      ${source?html`<button type="button" ?disabled=${this.busy} @click=${()=>renew(source)}>
+      ${source?html`<button type="button" ?disabled=${this.busy} @click=${(e:Event)=>renew(source,e)}>
         <ha-icon aria-hidden="true" icon="mdi:robot-outline"></ha-icon><span><strong>${day?tr("Find ny ret med AI","Find dinner with AI"):tr("Planlæg ugen med AI","Plan week with AI")}</strong>
         <small>${aiName(ai.target,tr)}</small></span></button>`:!ai?(this.aiStatusFailed?html`
           <button type="button" @click=${()=>this.refreshPlanningAi()}>${tr("Tjek AI-forbindelsen igen","Check AI connection again")}</button>`:
@@ -525,6 +536,13 @@ class MealPlannerWorkspace extends LitElement {
         <button type="button" ?disabled=${this.busy} @click=${()=>{this.day=undefined;if(this.section!=="connection")this.open("connection");}}>
           <ha-icon aria-hidden="true" icon="mdi:robot-outline"></ha-icon><span>${tr("Opsæt AI","Set up AI")}</span></button>`:
         html`<small>${tr("En administrator kan tilslutte AI.","An administrator can connect AI.")}</small>`}
+      ${source?keyed([this.entity,this.hass.user?.id,this.start,day?this.day:"week"].join("|"),html`<details class="renew-note">
+        <summary>${tr("Tilføj ønsker til AI (valgfrit)","Add AI instructions (optional)")}</summary>
+        <textarea rows="2" maxlength="2000" ?disabled=${this.busy}
+          aria-label=${day?tr("AI-ønsker til denne ret","AI instructions for this dinner"):tr("AI-ønsker til denne uge","AI instructions for this week")}
+          placeholder=${day?tr("Fx samme ret med kylling, tomatsovs og pasta.","For example, keep this dish but use chicken, tomato sauce and pasta."):
+            tr("Fx to fiskeretter og nem aftensmad på fredag.","For example, two fish dinners and an easy meal on Friday.")}></textarea>
+      </details>`):nothing}
     </div>`;
   }
   private dayMenu(data:Week) {

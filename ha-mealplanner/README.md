@@ -4,6 +4,8 @@ A HACS integration and a bundled Lovelace card for the MealPlanner .NET API. The
 
 ## Ugenavigation i sidepanelet
 
+Under **Tilføj ønsker til AI (valgfrit)** kan du skrive en instruktion til den ret eller uge, du er ved at planlægge. Åbn fx en ret, vælg **Vælg en anden aftensmad**, skriv »behold tomatsovsen og brug kylling«, og vælg **Find ny ret med AI**. Ved en ny eller udfyldt uge bruger du feltet sammen med **Planlæg ugen med AI**. Faste madønsker for alle forslag kan du gemme under **Husstand**.
+
 Brug pilene over madplanen til at bladre en uge tilbage eller frem. Klik på **uge og år** for at gå direkte til et ISO-ugenummer, eller vælg **Denne uge** for at komme tilbage. Ugenummeret følger madplanens første dag, også når husstandens uge starter på en anden dag end mandag.
 
 Åbn en ret i en tidligere uge, og vælg **Sæt på madplanen**. Vælg en dag i denne eller næste uge. Hvis måltidet er optaget, viser panelet retten og lader dig vælge **Erstat retten**. Kopien bruger den gemte opskriftsversion og det oprindelige antal portioner uden AI-kald.

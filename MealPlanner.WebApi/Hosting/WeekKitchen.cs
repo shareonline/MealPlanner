@@ -12,20 +12,20 @@ public sealed class WeekKitchen(PhotoRecipeCatalog catalog, RecipeService recipe
     LocalKitchenAgent agent, AiKitchen ai, KitchenConfiguration configuration, WeekActivity activity,
     IObjectModelValidator validator, IServiceProvider services)
 {
-    public async Task<List<PhotoRecipe>?> Photos(PlannerSettings settings, int days, bool photos, CancellationToken ct)
+    public async Task<List<PhotoRecipe>?> Photos(PlannerSettings settings, int days, bool photos, CancellationToken ct, string? keywords = null)
     {
         if (!photos) return null;
         activity.Step("photos");
-        var options = await catalog.ForWeekAsync(settings, days, ct, activity.Step);
+        var options = await catalog.ForWeekAsync(settings, days, ct, activity.Step, keywords);
         activity.Step("photos_ready", options.Count);
         return options;
     }
 
-    public async Task<(WeekRecipes, string)> Suggest(string prompt, string source, int days, List<PhotoRecipe>? options, PlannerSettings household, CancellationToken ct)
+    public async Task<(WeekRecipes, string)> Suggest(string prompt, string source, int days, List<PhotoRecipe>? options, PlannerSettings household, CancellationToken ct, bool allowOriginal = false)
     {
         if (source is not ("local" or "auto" or "provider" or "container")) throw PlannerException.Invalid("Ukendt opskriftskilde.");
         prompt += await recipes.ExclusionPromptAsync(ct);
-        if (options != null) prompt += PhotoRecipeCatalog.Instructions(options);
+        if (options != null) prompt += PhotoRecipeCatalog.Instructions(options, allowOriginal);
         var filter = new SuggestionFilter(household);
         for (var attempt = 0; ; attempt++)
         {
@@ -55,7 +55,9 @@ public sealed class WeekKitchen(PhotoRecipeCatalog catalog, RecipeService recipe
             validator.Validate(validation, null, "", menu);
             if (!validation.ModelState.IsValid || menu.Recipes.Length != days || menu.Recipes.Any(r => r is null))
                 throw new PlannerException(502, "AI-udbyderen returnerede en ufuldstændig madplan.");
-            if (options != null && menu.Recipes.Any(r => r.AdaptationNotes is null))
+            if (options != null && !allowOriginal && menu.Recipes.Any(r => r.SourceSlug is null))
+                throw new PlannerException(422, "Vælg en kilde med billede for hver af ugens retter.");
+            if (options != null && menu.Recipes.Any(r => r.SourceSlug != null && r.AdaptationNotes is null))
                 throw new PlannerException(502, "AI-svaret mangler oplysninger om tilpasninger fra originalopskriften.");
             try
             {
@@ -93,7 +95,7 @@ public sealed class WeekKitchen(PhotoRecipeCatalog catalog, RecipeService recipe
                 activity.Step("household_limit", meals.Count + 1);
                 throw new PlannerException(422, $"The dinner for {date:yyyy-MM-dd} exceeds the household time or nutrition limits.");
             }
-            var detail = options != null ? await illustrated.SaveAsync(recipe, options, ct) :
+            var detail = options != null && recipe.SourceSlug != null ? await illustrated.SaveAsync(recipe, options, ct) :
                 await recipes.SaveAsync(null, default, recipe, ct, generated: true);
             meals.Add(new(date, MealType.Dinner, detail.Recipe.Id, household.Servings, detail.Recipe.Revision));
         }

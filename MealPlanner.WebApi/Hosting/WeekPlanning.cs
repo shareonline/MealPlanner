@@ -21,7 +21,7 @@ public sealed class WeekPlanning(PlannerDbContext db, SettingsService settings, 
             var end = End(start);
             if (!await db.MealPlans.AnyAsync(p => p.Status == PlanStatus.Published && p.StartDate <= end && p.EndDate >= start, ct))
             {
-                await Generate(start, ct, input.Source, input.Language, input.WithPhotos);
+                await Generate(start, ct, input.Source, input.Language, input.WithPhotos, input.Instructions);
                 return;
             }
             // An empty displayed week can fall inside a longer plan. Edit checks the expected slots again.
@@ -43,23 +43,23 @@ public sealed class WeekPlanning(PlannerDbContext db, SettingsService settings, 
             throw PlannerException.Conflict("This week overlaps a published plan. Choose another week.");
     }
 
-    public async Task<object> Prompt(DateOnly start, string? language, CancellationToken ct, bool withPhotos = true)
+    public async Task<object> Prompt(DateOnly start, string? language, CancellationToken ct, bool withPhotos = true, string? instructions = null)
     {
         await EnsureEmptyAsync(start, ct);
         var household = await settings.ReadAsync(ct);
-        var prompt = DinnerPrompt.Build(start, household, language) + await recipes.ExclusionPromptAsync(ct);
-        if (withPhotos) prompt += PhotoRecipeCatalog.Instructions(await catalog.ForWeekAsync(household, 7, ct));
+        var prompt = DinnerPrompt.Build(start, household, language, instructions: instructions) + await recipes.ExclusionPromptAsync(ct);
+        if (withPhotos) prompt += PhotoRecipeCatalog.Instructions(await catalog.ForWeekAsync(household, 7, ct, keywords: instructions), !string.IsNullOrWhiteSpace(instructions));
         return new { prompt };
     }
 
-    public async Task<PlanView> Generate(DateOnly start, CancellationToken ct, string source = "library", string? language = null, bool withPhotos = true)
+    public async Task<PlanView> Generate(DateOnly start, CancellationToken ct, string source = "library", string? language = null, bool withPhotos = true, string? instructions = null)
     {
         await EnsureEmptyAsync(start, ct);
         if (source is "provider" or "local" or "auto")
         {
             var household = await settings.ReadAsync(ct);
-            var options = await kitchen.Photos(household, 7, withPhotos, ct);
-            var (menu, origin) = await kitchen.Suggest(DinnerPrompt.Build(start, household, language), source, 7, options, household, ct);
+            var options = await kitchen.Photos(household, 7, withPhotos, ct, instructions);
+            var (menu, origin) = await kitchen.Suggest(DinnerPrompt.Build(start, household, language, instructions: instructions), source, 7, options, household, ct, !string.IsNullOrWhiteSpace(instructions));
             return await SaveMenu(start, menu, household, origin, ct, options);
         }
         if (source != "library") throw PlannerException.Invalid("Unknown recipe source.");
@@ -96,12 +96,29 @@ public sealed class WeekPlanning(PlannerDbContext db, SettingsService settings, 
                 await SeedLibrary(token);
                 return await generator.SelectMealsAsync(new(first, count, null), household, first, count, token, excluded);
             }
-            var ids = excluded.Values.ToArray();
-            var oldNames = await db.RecipeRevisions.Where(r => ids.Contains(r.RecipeId) && r.Number == r.Recipe.LatestNumber)
-                .Select(r => r.Name).ToListAsync(token);
-            var prompt = DinnerPrompt.Build(first, household, input.Language, count) + "\nChoose alternatives to " + JsonSerializer.Serialize(oldNames);
-            var options = await kitchen.Photos(household, count, input.WithPhotos, token);
-            var (menu, _) = await kitchen.Suggest(prompt, input.Source, count, options, household, token);
+            var custom = !string.IsNullOrWhiteSpace(input.Instructions);
+            var prompt = DinnerPrompt.Build(first, household, input.Language, count, input.Instructions);
+            var keywords = input.Instructions;
+            if (custom)
+            {
+                var previous = new List<object>();
+                foreach (var slot in input.Expected.Where(s => s.Type == MealType.Dinner && (count == 7 || s.Date == first)).OrderBy(s => s.Date))
+                {
+                    var dish = await recipes.ReadAsync(slot.Id, slot.Revision, token);
+                    previous.Add(new { slot.Date, dish.Recipe.Name, dish.Recipe.Description, ingredients = dish.Ingredients.Select(i => i.Name) });
+                    if (count == 1) keywords += " " + dish.Recipe.Name;
+                }
+                prompt += "\nCurrently scheduled dinners referenced by the one-time request: " + JsonSerializer.Serialize(previous);
+            }
+            else
+            {
+                var ids = excluded.Values.ToArray();
+                var oldNames = await db.RecipeRevisions.Where(r => ids.Contains(r.RecipeId) && r.Number == r.Recipe.LatestNumber)
+                    .Select(r => r.Name).ToListAsync(token);
+                prompt += "\nChoose alternatives to " + JsonSerializer.Serialize(oldNames);
+            }
+            var options = await kitchen.Photos(household, count, input.WithPhotos, token, keywords);
+            var (menu, _) = await kitchen.Suggest(prompt, input.Source, count, options, household, token, custom);
             return await kitchen.StoreDinners(first, menu, household, token, options);
         }, ct);
         return new { start };
@@ -117,10 +134,10 @@ public sealed class WeekPlanning(PlannerDbContext db, SettingsService settings, 
         {
             await recipes.EnsureNewAsync(menu.Recipes, ct);
             options = [];
-            foreach (var recipe in menu.Recipes)
+            foreach (var recipe in menu.Recipes.Where(r => r.SourceSlug != null))
             {
-                if (recipe.SourceSlug == null || await catalog.ReadAsync(recipe.SourceSlug, ct) is not { } photo)
-                    throw new PlannerException(422, "Vælg en kilde med billede for hver af ugens retter.");
+                if (await catalog.ReadAsync(recipe.SourceSlug!, ct) is not { } photo)
+                    throw new PlannerException(422, "Den valgte opskriftskilde kunne ikke bekræftes.");
                 options.Add(photo);
             }
             await catalog.SelectPhotosAsync(options, household.SameSourcePhotosOnly, ct);

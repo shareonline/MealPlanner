@@ -1,4 +1,5 @@
 using MealPlanner.Application;
+using System.ComponentModel.DataAnnotations;
 using MealPlanner.Infrastructure.Planning;
 using MealPlanner.Infrastructure.Persistence;
 using MealPlanner.Infrastructure.Recipes;
@@ -16,12 +17,13 @@ public sealed class WeeksController(WeekPlanning planning, WeekJobRunner jobs) :
         => planning.Ingredients(start, ct);
 
     [HttpGet("prompt"), Authorize(Policy = "Plan")]
-    public Task<object> Prompt(DateOnly start, string? language, CancellationToken ct, bool withPhotos = true)
-        => planning.Prompt(start, language, ct, withPhotos);
+    public Task<object> Prompt(DateOnly start, string? language, CancellationToken ct, bool withPhotos = true, [MaxLength(2000)] string? instructions = null)
+        => planning.Prompt(start, language, ct, withPhotos, instructions);
 
     [TraceWeek, HttpPost("generate"), Authorize(Policy = "Plan")]
-    public Task<PlanView> Generate(DateOnly start, CancellationToken ct, string source = "library", string? language = null, bool withPhotos = true)
-        => planning.Generate(start, ct, source, language, withPhotos);
+    public Task<PlanView> Generate(DateOnly start, CancellationToken ct, string source = "library", string? language = null, bool withPhotos = true,
+        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] WeekRequestOptions? options = null)
+        => planning.Generate(start, ct, source, language, withPhotos, options?.Instructions);
 
     [TraceWeek, HttpPost("edit"), Authorize(Policy = "Plan")]
     public Task<object> Edit(DateOnly start, WeekEdit input, CancellationToken ct)
@@ -54,3 +56,4 @@ public sealed class WeeksController(WeekPlanning planning, WeekJobRunner jobs) :
 }
 
 public sealed record ScheduledRecipeUpdate(CalendarSlot Slot, Guid Version, RecipeInput Recipe, Guid? PhotoToken = null);
+public sealed record WeekRequestOptions([MaxLength(2000)] string? Instructions);

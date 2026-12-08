@@ -6,7 +6,7 @@ namespace MealPlanner.WebApi.Hosting;
 
 internal static class DinnerPrompt
 {
-    public static string Build(DateOnly start, PlannerSettings s, string? language, int days = 7)
+    public static string Build(DateOnly start, PlannerSettings s, string? language, int days = 7, string? instructions = null)
     {
         var schedule = ProteinMix.Week(s.ProteinWeights).Take(days).Select((protein, i) => new {
             date = start.AddDays(i), protein,
@@ -22,6 +22,10 @@ internal static class DinnerPrompt
             or ToTaste as units. Only ToTaste has null quantity. Scale ingredients to baseServings, nutrition to one serving.
             Household and schedule:
             """ + JsonSerializer.Serialize(new { language = language?.StartsWith("en", StringComparison.OrdinalIgnoreCase) == true ? "English" : "Danish",
-                s.Servings, s.MinCalories, s.MaxCalories, s.MinProtein, s.MaxProtein, s.PreferredIngredients, s.Preferences, schedule }) + SuggestionFilter.Instructions(s);
+                s.Servings, s.MinCalories, s.MaxCalories, s.MinProtein, s.MaxProtein, s.PreferredIngredients, s.Preferences, schedule }) + SuggestionFilter.Instructions(s)
+            + (string.IsNullOrWhiteSpace(instructions) ? "" :
+                "\nFor this request, follow these cooking instructions, including a requested change of main protein. " +
+                "Keep household exclusions, nutrition and time limits. If asked for a variation, retain the defining elements and name the new dish distinctly. " +
+                "One-time request: " + JsonSerializer.Serialize(instructions.Trim()));
     }
 }

@@ -27,9 +27,12 @@ def read_recipe(recipe_id: UUID) -> dict:
 
 
 @mcp.tool()
-def week_brief(start: date, language: str = "da") -> dict:
+def week_brief(start: date, language: str = "da", instructions: str = "") -> dict:
     """Get the seven daily targets, household preferences and required recipe format."""
-    return api.call("GET", f"weeks/{start}/prompt?" + urlencode({"language": language}))
+    params = {"language": language}
+    if instructions.strip():
+        params["instructions"] = instructions.strip()
+    return api.call("GET", f"weeks/{start}/prompt?" + urlencode(params))
 
 
 @mcp.tool()

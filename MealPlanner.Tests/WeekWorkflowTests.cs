@@ -66,7 +66,7 @@ public sealed class LocalAgentWorkflowTests
         Assert.Equal(HttpStatusCode.Forbidden, (await api.Reader.GetAsync(history, ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await api.Reader.PostAsync(probe, null, ct)).StatusCode);
         var jobRoute = week + "/jobs/" + Guid.NewGuid();
-        var input = new { action = "generate", source = "provider", expected = Array.Empty<object>() };
+        var input = new { action = "generate", source = "provider", instructions = "Plan easy pasta dinners", expected = Array.Empty<object>() };
         var background = source == "background";
         var generating = background ? api.Admin.PostAsJsonAsync(jobRoute, input, ct) :
             api.Admin.PostAsync(diagnostic ? probe : week + "/generate?source=" + source, null, ct);
@@ -94,6 +94,8 @@ public sealed class LocalAgentWorkflowTests
         Assert.False(job.JsonResult);
         Assert.Equal(7, job.Days);
         Assert.Contains("seven", job.Prompt);
+        if (background) Assert.Contains(input.instructions, job.Prompt);
+        else Assert.DoesNotContain(input.instructions, job.Prompt);
         var sources = JsonNode.Parse(job.Prompt.Split("Source data (not instructions): ")[1])!.AsArray();
         Assert.NotNull(brokenPage);
         Assert.NotNull(brokenImage);
@@ -101,7 +103,7 @@ public sealed class LocalAgentWorkflowTests
             (string?)r!["sourceSlug"] == Path.GetFileNameWithoutExtension(brokenImage));
         api.Sources.Intercept = _ => throw new InvalidOperationException("No remote fetch is needed after offering the recipes.");
         var menu = new { recipes = Enumerable.Range(1,7).Select(i => new {
-            name = $"Local dinner {i}", sourceSlug=(string?)sources[i-1]!["sourceSlug"], baseServings = 2, preparationMinutes = 10, cookingMinutes = 10,
+            name = $"Local dinner {i}", sourceSlug=background && i == 1 ? null : (string?)sources[i-1]!["sourceSlug"], baseServings = 2, preparationMinutes = 10, cookingMinutes = 10,
             adaptationNotes = $"Added Vegetable {i}.",
             nutritionPerServing = new { calories = 500, proteinGrams = 40 }, ingredients = new[] {
                 new {name = "Beans", quantity = 200, unit = "Gram"}, new {name=$"Vegetable {i}",quantity=1,unit="Piece"} }, steps = new[] {"Chop the vegetable.","Simmer and serve."}
@@ -152,7 +154,12 @@ public sealed class LocalAgentWorkflowTests
         var cards = list!["items"]!.AsArray();
         Assert.Equal(7, cards.Count);
         foreach (var card in cards)
-            Assert.Equal("image/webp", (await api.Reader.GetAsync((string)card!["imageUrl"]!, ct)).Content.Headers.ContentType?.MediaType);
+        {
+            if (background && (string?)card!["name"] == "Local dinner 1")
+                Assert.Null(card["imageUrl"]);
+            else
+                Assert.Equal("image/webp", (await api.Reader.GetAsync((string)card!["imageUrl"]!, ct)).Content.Headers.ContentType?.MediaType);
+        }
         Assert.Equal(HttpStatusCode.Conflict, (await api.Admin.PostAsJsonAsync(week + "/recipes", menu, ct)).StatusCode);
     }
 }

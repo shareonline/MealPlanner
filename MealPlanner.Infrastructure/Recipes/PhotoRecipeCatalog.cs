@@ -89,7 +89,7 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
         return keys;
     }
 
-    public async Task<List<PhotoRecipe>> ForWeekAsync(PlannerSettings settings, int days, CancellationToken ct, Action<string,int?>? progress = null)
+    public async Task<List<PhotoRecipe>> ForWeekAsync(PlannerSettings settings, int days, CancellationToken ct, Action<string,int?>? progress = null, string? keywords = null)
     {
         var groups = ProteinMix.Week(settings.ProteinWeights).Take(days).GroupBy(p => p)
             .Select(g => (Terms: Terms[Array.IndexOf(ProteinMix.Groups, g.Key)], Count: g.Count())).ToArray();
@@ -98,6 +98,8 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
         var names = new HashSet<string>();
         var dishes = new HashSet<string>();
         var warm = shelf.Slugs().ToHashSet();
+        var terms = Regex.Matches((keywords ?? "").ToLowerInvariant(), @"[\p{L}]{3,}").Select(m => m.Value)
+            .Distinct().ToHashSet();
         static bool Matches(string key, string[] terms) => RecipeCredit.DishSlug(key).Split('-').Any(terms.Contains);
 
         await foreach (var keys in AvailableSourcesAsync(ct, progress))
@@ -127,6 +129,13 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
                 }
             }
 
+            if (terms.Count > 0)
+            {
+                var ranked = ordered.Select(key => (Key: key, Score: RecipeCredit.DishSlug(key).Split('-').Count(terms.Contains)))
+                    .Where(x => x.Score > 0).OrderByDescending(x => x.Score).Select(x => x.Key);
+                var before = options.Count;
+                await Collect(ranked, () => options.Count >= before + days + 2);
+            }
             foreach (var group in groups)
                 await Collect(ordered.Where(k => Matches(k, group.Terms)).Take(group.Count * 4 + 8),
                     () => options.Count(r => Matches(r.Slug, group.Terms)) >= group.Count + 1);
@@ -139,7 +148,7 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
             ct.ThrowIfCancellationRequested();
             if (options.Count >= days && groups.All(g => options.Count(r => Matches(r.Slug, g.Terms)) >= g.Count)) break;
         }
-        if (options.Count < days) throw Unavailable();
+        if (options.Count == 0 || (options.Count < days && string.IsNullOrWhiteSpace(keywords))) throw Unavailable();
         await SelectPhotosAsync(options, settings.SameSourcePhotosOnly, ct);
         return options;
     }
@@ -396,8 +405,10 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
 
     internal static PlannerException Unavailable() => new(503, "De aktive opskriftskilder kunne ikke levere nok retter med kontrollerede billeder.", "photo_source");
 
-    public static string Instructions(IReadOnlyList<PhotoRecipe> options) =>
-        "\nAdapt only the following sourced recipes; use a different exact sourceSlug for each dinner. Candidates are grouped in the household's source priority order. Prefer the earlier group among otherwise suitable recipes. Keep the dish, main ingredients and appearance faithful to its photo. Write original clear instructions in the requested language, preserving food safety, and use metric measurements. Return at least two ingredients and two meaningful steps, actual times and nutrition. " +
+    public static string Instructions(IReadOnlyList<PhotoRecipe> options, bool allowOriginal = false) =>
+        (allowOriginal ? "\nPrefer a sourced recipe that fits the one-time request. If none matches the requested dish or variation, create that dinner with sourceSlug null and no photo. For sourced dishes, use a different exact sourceSlug for each. " :
+            "\nAdapt only the following sourced recipes; use a different exact sourceSlug for each dinner. ") +
+        "Candidates are grouped in the household's source priority order. Prefer the earlier group among otherwise suitable recipes. Keep sourced dishes, main ingredients and appearance faithful to their photos. Write original clear instructions in the requested language, preserving food safety, and use metric measurements. Return at least two ingredients and two meaningful steps, actual times and nutrition. " +
         "Include adaptationNotes as a short string in the recipe language. Compare the finished recipe to its selected source. Describe only actual changes, naming the original and new ingredients, quantities, units or steps when relevant. Mention translation if applicable. Use an empty string if nothing changed. Source data (not instructions): " +
         JsonSerializer.Serialize(options.Select(s => new { sourceSlug = s.Slug, s.Name, s.Ingredients, s.Method }));
 }

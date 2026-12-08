@@ -332,12 +332,15 @@ test("empty sidebar week, percentages, generation and combined ingredients on mo
     await page.getByRole("button",{name:/Planlæg fra biblioteket/}).click();
     await page.getByRole("alert").getByText(/administratornøgle/).waitFor();
     await page.evaluate(() => {window.canGenerate = true;});
+    await page.getByText("Tilføj ønsker til AI (valgfrit)",{exact:true}).click();
+    await page.getByLabel("AI-ønsker til denne uge").fill("Hurtig aftensmad mandag");
     await page.getByRole("button",{name:/Planlæg ugen med AI/}).click();
     await page.getByRole("alert").filter({hasText:"Din madplan er uændret"}).waitFor();
     await page.getByRole("button",{name:"Fortsæt med AI uden billeder"}).click();
     await page.getByText("Ugeplanen er udgivet.").waitFor();
     assert.equal(await page.evaluate(()=>window.generation.source),"provider");
     assert.equal(await page.evaluate(()=>window.generation.withPhotos),false);
+    assert.equal(await page.evaluate(()=>window.generation.instructions),"Hurtig aftensmad mandag");
     await page.getByRole("button",{name:/Planlæg fra biblioteket.*Standard/}).click();
     await page.getByText("Ugeplanen er udgivet.").waitFor();
     assert.deepEqual(await page.evaluate(() => window.generation), {path:"/api/mealplanner/sensor.household_week/week/generate?start=2026-12-05",source:"library",language:"da",expected:[]});
@@ -626,14 +629,18 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
     assert.equal(edits[2].language,"da");
     assert.equal(edits[1].source,"library");
     await page.getByRole("button",{name:/Redigér søndag/i}).click();
+    await dialog.getByText("Tilføj ønsker til AI (valgfrit)",{exact:true}).click();
+    await dialog.getByLabel("AI-ønsker til denne ret").fill("Samme ret med kylling");
     await dialog.getByRole("button",{name:/Find ny ret med AI.*Lokal AI-server/}).click();
     await page.waitForFunction(()=>window.edits.length===4);
     assert.equal(await page.evaluate(()=>window.edits[3].source),"provider");
     assert.equal(await page.evaluate(()=>window.edits[3].date),"2026-12-06");
+    assert.equal(await page.evaluate(()=>window.edits[3].instructions),"Samme ret med kylling");
     page.once("dialog", d=>d.accept());
     await page.getByRole("button",{name:/Planlæg ugen med AI/}).click();
     await page.waitForFunction(()=>window.edits.length===5);
     assert.equal(await page.evaluate(()=>window.edits[4].source),"provider");
+    assert.equal(await page.evaluate(()=>window.edits[4].instructions),undefined);
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   } finally {await page.close();}
 });

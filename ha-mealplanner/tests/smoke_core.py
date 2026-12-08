@@ -223,6 +223,7 @@ async def verify_empty_installation(hass, url, token, port):
         assert detail["ingredients"] and detail["steps"]
         connection = await call("GET", "connection")
         assert connection["provider"] == "environment" and "apiKey" not in connection
+        dinner_prompts = []
         async def answer(request):
             assert request.headers.get("Authorization") == "Bearer fixture-key"
             payload = await request.json()
@@ -230,6 +231,7 @@ async def verify_empty_installation(hass, url, token, port):
             prompt = payload["messages"][0]["content"]
             answer = {"ok": True}
             if "Create one dinner" in prompt:
+                dinner_prompts.append(prompt)
                 assert "Danish" in prompt
                 answer = {"recipes":[{"name":"Kartoffelfad fra testmodellen", "baseServings":2, "cookingMinutes":20,
                           "nutritionPerServing":{"calories":500,"proteinGrams":40},
@@ -280,12 +282,16 @@ async def verify_empty_installation(hass, url, token, port):
             rows = (await call("GET", "calendar"))["meals"]
             job_id = str(uuid4())
             accepted = await call("POST", "job-start", id=job_id, body={"action":"day", "date":rows[0]["date"],
-                                  "source":"provider", "withPhotos":False, "expected":week_slots(rows)})
+                                  "source":"provider", "instructions":"Behold retten og brug kalkun", "withPhotos":False, "expected":week_slots(rows)})
             assert accepted["id"] == job_id
             async with asyncio.timeout(30):
                 while (job := await call("GET", "job-status", id=job_id))["status"] == "running":
                     await asyncio.sleep(.2)
             assert job["status"] == "ok", job
+            assert "Behold retten og brug kalkun" in dinner_prompts[-1]
+            context = dinner_prompts[-1].split("Currently scheduled dinners referenced by the one-time request: ")[1]
+            dinners, _ = json.JSONDecoder().raw_decode(context)
+            assert len(dinners) == 1 and dinners[0]["Name"] == rows[0]["name"] and dinners[0]["ingredients"]
             after_ai = (await call("GET", "calendar"))["meals"]
             assert after_ai[0]["name"] == "Kartoffelfad fra testmodellen" and rows[1:] == after_ai[1:]
         diagnostics = await call("GET", "diagnostics")
