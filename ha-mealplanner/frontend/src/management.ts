@@ -10,7 +10,7 @@ import {addDays, label, words, type Credit, type RecipeSource} from "./model";
 type Api = (request:unknown)=>Promise<unknown>;
 interface Reference {name:string;url:string;ingredients:string[];method:string}
 interface ScheduledEditor {id:string;revision:number;ai:boolean;save:(version:string,body:unknown,photoToken?:string)=>Promise<void>}
-interface PhotoPreview {token:string;thumbnail:string;credit:Credit|null;uploaded?:boolean}
+interface PhotoPreview {token:string;thumbnail:string;credit:Credit|null;photoKeys?:string[];uploaded?:boolean}
 interface Item {id:string; name?:string; startDate?:string; endDate?:string; status?:string; version:string; favorite?:boolean; isStandard?:boolean}
 interface Page {items:Item[]; totalCount:number; pageNumber:number; pageSize:number; totalPages?:number; hasNextPage?:boolean; hasPreviousPage?:boolean}
 interface Ingredient {name:string; quantity:number|null; unit:string; note?:string}
@@ -49,6 +49,8 @@ class Management extends LitElement {
   private reference?:Reference;
   private beforeProposal?:Detail;
   private photoProposal?:PhotoPreview;
+  private seenPhotoKeys=new Set<string>();
+  private retryMessage="";
   private photoMode="match";
   avoidRecipe!:(name:string)=>Promise<void>;
   private group:"recipes"|"mealplans"="recipes"; private page=1; private pageSize=15; private term="";
@@ -133,6 +135,7 @@ class Management extends LitElement {
   private async openRecipe(id:string){await this.showRecipe(await this.api<Detail>("GET","recipes/{id}",{id}));}
   private async showRecipe(detail:Detail){
     this.detail=detail;this.thumbnail="";
+    this.seenPhotoKeys.clear();this.retryMessage="";
     this.photoProposal=undefined;this.photoMode=detail.recipe.imageUrl?"":"match";
     if(!this.scheduled && detail.recipe.imageUrl) this.thumbnail=(await this.api<{thumbnail:string}>("GET","recipes/{id}/image",{id:detail.recipe.id})).thumbnail;
   }
@@ -163,8 +166,15 @@ class Management extends LitElement {
   }
   private async suggestPhoto(d:Detail){
     const r=d.recipe;
-    this.photoProposal=await this.api<PhotoPreview>("POST","recipes/{id}/image/suggest",{id:r.id,
-      body:{version:r.version,draft:{...r,ingredients:d.ingredients,steps:d.steps},generate:this.photoMode==="generate"}});
+    this.retryMessage="";
+    const preview=await this.api<PhotoPreview>("POST","recipes/{id}/image/suggest",{id:r.id,
+      body:{version:r.version,draft:{...r,ingredients:d.ingredients,steps:d.steps},generate:this.photoMode==="generate",
+        excludedPhotoKeys:[...this.seenPhotoKeys]}});
+    this.rememberPhoto(preview);
+  }
+  private rememberPhoto(preview:PhotoPreview){
+    for (const key of preview.photoKeys??[]) this.seenPhotoKeys.add(key);
+    this.photoProposal=preview;this.retryMessage="";
   }
   private async uploadPreview(r:Recipe,file:File){
     const bitmap=await createImageBitmap(file);
@@ -184,7 +194,7 @@ class Management extends LitElement {
     }
     const preview=await this.api<PhotoPreview>("POST","recipes/{id}/image/preview-upload",{
       id:r.id,params:{version:r.version},file:data.split(",")[1]});
-    this.photoProposal={...preview,uploaded:true};
+    this.rememberPhoto({...preview,uploaded:true});
   }
   private updateTools(d:Detail){
     const tr=this.tr.bind(this), r=d.recipe;
@@ -192,7 +202,10 @@ class Management extends LitElement {
       <form @submit=${(e:SubmitEvent)=>{e.preventDefault();const form=new FormData(e.target as HTMLFormElement);
         const url=String(form.get("url")||"").trim()||null, action=(e.submitter as HTMLButtonElement)?.value;
         void this.run(async()=>{
-          if(action==="photo"){await this.suggestPhoto(d);return;}
+          if(action==="photo"){
+            if(!this.photoMode)this.photoMode="match";
+            await this.suggestPhoto(d);return;
+          }
           if(action==="source"){
             this.reference=await this.api<Reference>("POST","recipes/{id}/reference",{id:r.id,body:{url}});
             return;
@@ -222,7 +235,8 @@ class Management extends LitElement {
           this.photoMode=v;this.photoProposal=undefined;this.requestUpdate();
         },[tr("Kun tekst","Text only"),tr("Find et foto af retten på nettet","Find a photo of the dish online"),tr("Generér med billedmodel","Generate with image model")])}
         <button class="primary" value="ai">${tr("Lav AI-forslag","Suggest changes with AI")}</button>
-        ${this.photoMode?html`<button value="photo">${tr("Lav kun billedforslag","Suggest photo only")}</button>`:nothing}
+        ${this.photoMode || r.imageUrl?html`<button value="photo">${this.photoMode?tr("Lav kun billedforslag","Suggest photo only"):
+          tr("Find et andet foto","Find another photo")}</button>`:nothing}
         <label class="wide">${tr("Upload eget billede","Upload your own photo")}<input type="file" accept="image/*"
           @change=${(e:Event)=>{const el=e.target as HTMLInputElement,file=el.files?.[0];el.value="";
             if(file)void this.run(()=>this.uploadPreview(r,file));}}></label>
@@ -239,7 +253,11 @@ class Management extends LitElement {
           this.message=tr("Kildens trin er indsat. Gennemgå opskriften og gem.","Review the steps from the source and save.");}}>${tr("Brug kildens fremgangsmåde","Use the source instructions")}</button></section>`:nothing}</details>
       ${this.photoProposal?html`<figure><img class="photo" src=${"data:image/webp;base64,"+this.photoProposal.thumbnail}
         alt=${tr("Billedforslag til ","Proposed photo for ")+r.name}><figcaption>${this.photoProposal.credit
-          ?photoCredit({imageCredit:this.photoProposal.credit},this.language==="en"):this.photoProposal.uploaded?tr("Dit billede","Your photo"):tr("AI-genereret billede","AI-generated image")}</figcaption></figure>
+          ?photoCredit({imageCredit:this.photoProposal.credit},this.language==="en"):this.photoProposal.uploaded?tr("Dit billede","Your photo"):tr("AI-genereret billede","AI-generated image")}</figcaption>
+        ${!this.photoProposal.uploaded && this.photoProposal.photoKeys?html`<button type="button" @click=${()=>void this.run(async()=>{
+          try{await this.suggestPhoto(d);}catch(e){this.retryMessage=e instanceof Error?e.message:String(e);}
+        })}>${tr("Prøv igen","Try again")}</button>`:nothing}
+        ${this.retryMessage?html`<p role="alert">${this.retryMessage}</p>`:nothing}</figure>
         <button type="button" @click=${()=>{this.photoProposal=undefined;this.requestUpdate();}}>${tr("Fjern billedforslag","Discard proposed photo")}</button>`:nothing}
       ${this.photoProposal || this.beforeProposal?html`<button type="submit" class="primary" form="recipe-fields">${tr("Gem forslag på retten","Save proposal to recipe")}</button>`:nothing}
       ${this.beforeProposal?html`<button @click=${()=>{this.detail=this.beforeProposal;this.beforeProposal=undefined;this.photoProposal=undefined;this.message="";}}>${tr("Fortryd forslag","Undo suggestion")}</button>`:nothing}`;

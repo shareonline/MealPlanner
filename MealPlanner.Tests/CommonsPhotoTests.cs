@@ -21,11 +21,12 @@ public sealed class CommonsPhotoTests(ApiFixture api) : IClassFixture<ApiFixture
                 searches++;
                 Assert.Contains("chicken shawarma pita", Uri.UnescapeDataString(uri.Query));
                 object Candidate(int id, string title, string download) => new { pageid = id, title,
-                    imageinfo = new[] { new { thumburl = download, descriptionurl = page, width = 4000, height = 3000, mime = "image/jpeg",
+                    imageinfo = new[] { new { thumburl = download, descriptionurl = id == 14 ? page.Replace(".jpg","_alternate.jpg") : page, width = 4000, height = 3000, mime = "image/jpeg",
                         extmetadata = new { Artist = new { value = "<a>Photographer &amp; Co</a>" }, LicenseShortName = new { value = "CC BY-SA 4.0" },
                             LicenseUrl = new { value = "https://creativecommons.org/licenses/by-sa/4.0/" }, ImageDescription = new { value = title } } } } };
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { query = new { pages = new[] {
-                    Candidate(12, "Chicken shawarma in pita bread", media), Candidate(13,"A chicken stew","https://example.org/stew.webp") } } },
+                    Candidate(12, "Chicken shawarma in pita bread", media), Candidate(13,"A chicken stew","https://example.org/stew.webp"),
+                    Candidate(14, "Another chicken shawarma pita", media.Replace("2560px-Pita.webp","Alternate.webp")) } } },
                     options: new JsonSerializerOptions()) };
             }
             if (uri.AbsoluteUri == media) downloads++;
@@ -63,6 +64,14 @@ public sealed class CommonsPhotoTests(ApiFixture api) : IClassFixture<ApiFixture
         Assert.Equal(1, downloads);
         Assert.Equal(page, (string?)preview!["credit"]!["url"]);
         Assert.Contains("Photographer & Co", (string?)preview["credit"]!["name"]);
+        pending = api.Admin.PostAsJsonAsync(path + "/image/suggest", new {request.version, draft=dish, excludedPhotoKeys=preview["photoKeys"]}, ct);
+        await Reply("same prepared dish", new {sourceSlug = (string?)null});
+        await Reply("same prepared dish", new {sourceSlug = (string?)null});
+        await Reply("search queries", new {queries = new[]{"chicken shawarma pita"}});
+        await Reply("Another chicken shawarma pita", new {ids = new[]{12,14}});
+        var other = (await (await pending).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>(ct))!;
+        Assert.NotEqual((string?)preview["thumbnail"], (string?)other["thumbnail"]);
+        Assert.Equal(1, downloads);
         var put = await api.Admin.PutAsJsonAsync(path + "?version=" + recipe["version"] + "&photoToken=" + preview["token"], dish, ct);
         put.EnsureSuccessStatusCode();
         var stored = (await api.Reader.GetFromJsonAsync<JsonObject>(path, ct))!["recipe"]!;
@@ -73,6 +82,6 @@ public sealed class CommonsPhotoTests(ApiFixture api) : IClassFixture<ApiFixture
         (await api.Admin.PutAsJsonAsync("/api/settings?version="+settings["version"],settings,ct)).EnsureSuccessStatusCode();
         var strict = await api.Admin.PostAsJsonAsync(path+"/image/suggest",new {version=stored["version"],draft=dish},ct);
         Assert.Equal(HttpStatusCode.UnprocessableEntity,strict.StatusCode);
-        Assert.Equal(1,searches);
+        Assert.Equal(2,searches);
     }
 }

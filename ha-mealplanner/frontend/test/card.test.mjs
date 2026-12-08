@@ -98,7 +98,12 @@ test("edit the opened meal, review online steps or an AI proposal, and remove on
           nutritionPerServing:{calories:500,proteinGrams:40,carbohydrateGrams:20,fatGrams:12},tags:[],seasonMonths:[],favorite:false,isStandard:false};
         const detail={recipe,ingredients:[{name:"Kartofler",quantity:320,unit:"Gram"}],steps:["Kog kartoflerne."]};
         if(action==="manage"){
-          if(request.resource.endsWith("/image/suggest"))return Response.json({token:"photo-preview",thumbnail:"UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAwAAUAmJYwCdAIigAD+8U2tcXNkRRYYTA7AAAA=",credit:{name:"Food Hero",url:"https://foodhero.org/recipes/potatoes"}});
+          if(request.resource.endsWith("/image/suggest")){
+            const excluded=request.body.excludedPhotoKeys;
+            if(excluded.includes("alternate"))return Response.json({message:"Der blev ikke fundet et nyt foto."},{status:422});
+            const key=excluded.includes("original")?"alternate":"original";
+            return Response.json({token:key+"-preview",photoKeys:[key],thumbnail:"UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAwAAUAmJYwCdAIigAD+8U2tcXNkRRYYTA7AAAA=",credit:{name:key==="original"?"Food Hero":"Mummum",url:"https://example.org/"+key}});
+          }
           if(request.resource.endsWith("/feedback"))return Response.json({...detail,recipe:{...recipe,...request.body,version:"after-star"}});
           if(request.resource.endsWith("/reference"))return Response.json({url:"https://foodhero.org/recipes/potatoes",name:"Potatoes",ingredients:["Potatoes"],method:"Boil the potatoes."});
           if(request.resource.endsWith("/suggest-update"))return Response.json({...request.body.draft,description:"AI-forslag"});
@@ -125,6 +130,10 @@ test("edit the opened meal, review online steps or an AI proposal, and remove on
     const preview=dialog.getByRole("img",{name:/Billedforslag til/});
     assert.equal(await preview.evaluate(async img=>{await img.decode();return img.naturalWidth;}),16);
     await dialog.getByRole("link",{name:"Foto fra Food Hero",exact:true}).waitFor();
+    await dialog.getByRole("button",{name:"Prøv igen",exact:true}).click();
+    await dialog.getByRole("link",{name:"Foto fra Mummum",exact:true}).waitFor();
+    await dialog.getByRole("button",{name:"Prøv igen",exact:true}).click();
+    await dialog.getByRole("alert").filter({hasText:"Der blev ikke fundet et nyt foto."}).waitFor();
     await dialog.getByRole("button",{name:"Favorit",exact:true}).click();
     await dialog.getByRole("button",{name:"Favorit",exact:true,pressed:true}).waitFor();
     assert.equal(await page.evaluate(()=>window.mealWrites.length),0);
@@ -140,7 +149,7 @@ test("edit the opened meal, review online steps or an AI proposal, and remove on
     const [edit,remove]=await page.evaluate(()=>window.mealWrites);
     assert.equal(edit.request.slot.revision,2);
     assert.equal(edit.request.version,"after-star");
-    assert.equal(edit.request.photoToken,"photo-preview");
+    assert.equal(edit.request.photoToken,"alternate-preview");
     assert.equal(edit.request.recipe.description,"AI-forslag");
     assert.deepEqual(remove.request,edit.request.slot);
   }finally{await page.close();}
@@ -722,6 +731,8 @@ test("household settings, member roles and recipe creation use the management AP
           if(body)membership.grants=[body];return Response.json(membership);
         }
         if(action==="manage" && body.resource==="recipes/discover")return Response.json(illustrated);
+        if(action==="manage" && body.resource==="recipes/{id}/image/suggest")return Response.json({token:"other",photoKeys:["other"],credit:null,
+          thumbnail:"UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAwAAUAmJYwCdAIigAD+8U2tcXNkRRYYTA7AAAA="});
         if(action==="manage" && body.resource==="recipes/{id}" && body.method==="GET")return Response.json(illustrated);
         if(action==="manage" && body.resource==="recipes/{id}/image")return Response.json({thumbnail:"UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAwAAUAmJYwCdAIigAD+8U2tcXNkRRYYTA7AAAA="});
         if(action==="manage" && body.resource==="recipes/{id}/feedback"){
@@ -772,6 +783,9 @@ test("household settings, member roles and recipe creation use the management AP
     assert.equal(await page.getByRole("link",{name:"Foto fra Food Hero"}).getAttribute("href"),"https://foodhero.org/recipes/bean-stew");
     assert.equal(await page.getByRole("link",{name:"CC BY-NC-SA 3.0"}).getAttribute("href"),"https://creativecommons.org/licenses/by-nc-sa/3.0/");
     assert.equal(await page.getByRole("img",{name:"Bønnegryde"}).evaluate(async img=>{await img.decode();return img.naturalWidth;}),16);
+    await page.getByText("Opdatér fra nettet eller AI",{exact:true}).click();
+    await page.getByRole("button",{name:"Find et andet foto"}).click();
+    await page.getByRole("button",{name:"Prøv igen",exact:true}).waitFor();
     assert.equal(await page.getByRole("button",{name:"Standardret",exact:true}).getAttribute("aria-pressed"),"false");
     await page.getByRole("button",{name:"Favorit",exact:true}).click();
     await page.getByText("Dine valg er gemt.").waitFor();

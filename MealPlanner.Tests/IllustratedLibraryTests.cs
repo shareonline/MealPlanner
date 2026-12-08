@@ -104,8 +104,15 @@ public sealed class IllustratedLibraryTests(ApiFixture api) : IClassFixture<ApiF
         var meal = plan["meals"]![0]!;
         var slot = new {date=meal["date"], type=meal["mealType"], id=latest["id"], revision=meal["recipe"]!["revision"],
             servings=meal["servings"], leftoverFrom=meal["leftoverFrom"]};
-        var imageProposal = await api.Admin.PostAsJsonAsync(resource+"/image/suggest",new {version=latest["version"], draft=suggestion},ct);
-        var preview = await imageProposal.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>(ct);
+        var imageProposal = api.Admin.PostAsJsonAsync(resource+"/image/suggest",new {version=latest["version"], draft=suggestion},ct);
+        var alternate = await Claim();
+        Assert.DoesNotContain("\"chicken-stew-1\"", alternate.Prompt);
+        // A different recipe page can contain exactly the same photo as the saved one.
+        api.Agent.CompleteJson(alternate.Id,JsonSerializer.SerializeToElement(new {sourceSlug="chicken-stew-3"}));
+        alternate = await Claim();
+        Assert.DoesNotContain("\"chicken-stew-3\"", alternate.Prompt);
+        api.Agent.CompleteJson(alternate.Id,JsonSerializer.SerializeToElement(new {sourceSlug="chicken-stew-2"}));
+        var preview = await (await imageProposal).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>(ct);
         Assert.NotEmpty(Convert.FromBase64String((string)preview!["thumbnail"]!));
         Assert.Equal("Food Hero",(string?)preview["credit"]!["name"]);
         var change = new {slot, version=latest["version"], recipe=suggestion,photoToken=preview["token"]};

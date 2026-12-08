@@ -21,7 +21,7 @@ public sealed class CommonsPhotoSearch(HttpClient http)
     private sealed record Metadata(string? Value);
     private sealed record Candidate(PhotoCandidate Match, RecipeCredit Credit, Uri[] Downloads);
 
-    public async Task<PreparedPhoto?> FindAsync(RecipeInput dish, AiKitchen ai, CancellationToken ct)
+    public async Task<PreparedPhoto?> FindAsync(RecipeInput dish, AiKitchen ai, PhotoExclusions excluded, CancellationToken ct)
     {
         var queries = await ai.PhotoQueriesAsync(dish, ct);
         var seen = new HashSet<int>();
@@ -33,7 +33,7 @@ public sealed class CommonsPhotoSearch(HttpClient http)
             { throw Unavailable(); }
             if (result is null || result.Error.HasValue) throw Unavailable();
             var candidates = (result.Query?.Pages ?? []).Where(p => seen.Add(p.PageId)).Select(Parse).OfType<Candidate>()
-                .ToDictionary(c => c.Match.Id);
+                .Where(c => !excluded.ContainsSource(c.Credit.Url)).ToDictionary(c => c.Match.Id);
             if (candidates.Count == 0) continue;
             var matches = await ai.MatchDishPhotosAsync(dish, candidates.Values.Select(c => c.Match).ToArray(), ct);
             foreach (var id in matches)
@@ -47,6 +47,7 @@ public sealed class CommonsPhotoSearch(HttpClient http)
                         if (!response.IsSuccessStatusCode) continue;
                         using var stream = await response.Content.ReadAsStreamAsync(ct);
                         var photo = await RecipeImageService.PrepareAsync(stream, 240, ct);
+                        if (excluded.ContainsPhoto(photo.Thumbnail)) break;
                         return new(photo.Full, photo.Thumbnail, null, candidate.Credit);
                     }
                     catch (Exception ex) when (ex is HttpRequestException or PlannerException { Status: 400 or 413 or 415 or 422 } ||

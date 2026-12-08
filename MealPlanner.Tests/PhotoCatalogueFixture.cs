@@ -20,7 +20,7 @@ internal sealed class PhotoCatalogueFixture : HttpMessageHandler
         else if (uri.AbsolutePath.StartsWith("/sites/") || uri.AbsolutePath.EndsWith(".webp"))
         {
             using var bitmap = uri.AbsolutePath.EndsWith("/tiny-photo.jpg") ? new SKBitmap(20, 20) : new SKBitmap(320, 240);
-            bitmap.Erase(SKColors.Green);
+            bitmap.Erase(uri.AbsolutePath.EndsWith("/chicken-stew-2.jpg") || uri.AbsolutePath.EndsWith("/Alternate.webp") ? SKColors.Blue : SKColors.Green);
             using var image = bitmap.Encode(SKEncodedImageFormat.Jpeg, 80);
             body = new ByteArrayContent(image.ToArray());
         }

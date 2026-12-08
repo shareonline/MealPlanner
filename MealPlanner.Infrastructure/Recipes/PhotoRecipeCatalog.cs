@@ -184,26 +184,34 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
     }
 
-    public async Task<PhotoRecipe?> FindDishPhotoAsync(string? sourceSlug, bool sameSourceOnly, RecipeInput dish, AiKitchen ai, CancellationToken ct)
+    public async Task<PhotoRecipe?> FindDishPhotoAsync(string? sourceSlug, bool sameSourceOnly, RecipeInput dish, AiKitchen ai, PhotoExclusions excluded, CancellationToken ct)
     {
+        bool IsNew(PhotoRecipe photo) => !excluded.ContainsSource(RecipeCredit.FromSlug(photo.ImageSourceSlug ?? photo.Slug)?.Url)
+            && !excluded.ContainsPhoto(photo.Thumbnail);
         if (sourceSlug is not null && await CandidateAsync(sourceSlug, ct, ct) is { } original)
         {
             List<PhotoRecipe> photos = [original];
             await SelectPhotosAsync(photos, sameSourceOnly, ct);
-            return photos[0];
+            if (IsNew(photos[0])) return photos[0];
+            if (IsNew(original)) return original;
         }
-        if (sameSourceOnly) return null;
+        if (sameSourceOnly && sourceSlug == null) return null;
         var brief = "Select only the same prepared dish, including its main ingredients and serving style. " +
             "Return null for a different dish even if it shares ingredients. Target dish: " +
             JsonSerializer.Serialize(new { dish.Name, dish.Description, ingredients = dish.Ingredients.Select(i => i.Name) });
         foreach (var source in await SourcesAsync(ct))
         {
-            var keys = (await IndexAsync(source, ct)).Concat(shelf.Slugs().Where(source.Owns)).Distinct().ToArray();
-            if (keys.Length == 0) continue;
-            string key;
-            try { key = await ai.FindRecipeSourceAsync(brief, keys, ct); }
-            catch (PlannerException ex) when (ex.Status == 422) { continue; }
-            if (await CandidateAsync(key, ct, ct) is { } found) return found;
+            if (sameSourceOnly && !source.Owns(sourceSlug!)) continue;
+            var keys = (await IndexAsync(source, ct)).Concat(shelf.Slugs().Where(source.Owns)).Distinct()
+                .Where(k => k != sourceSlug && !excluded.ContainsSource(RecipeCredit.FromSlug(k)?.Url)).ToList();
+            for (var attempt = 0; attempt < 3 && keys.Count > 0; attempt++)
+            {
+                string key;
+                try { key = await ai.FindRecipeSourceAsync(brief, keys.ToArray(), ct); }
+                catch (PlannerException ex) when (ex.Status == 422) { break; }
+                if (await CandidateAsync(key, ct, ct) is { } found && IsNew(found)) return found;
+                keys.Remove(key);
+            }
         }
         return null;
     }

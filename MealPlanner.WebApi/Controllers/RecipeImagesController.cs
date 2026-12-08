@@ -1,4 +1,5 @@
 using MealPlanner.Application;
+using System.ComponentModel.DataAnnotations;
 using MealPlanner.Infrastructure.Planning;
 using MealPlanner.Infrastructure.Recipes;
 using Microsoft.AspNetCore.Authorization;
@@ -43,15 +44,18 @@ public sealed class RecipeImagesController(RecipeImageService images, RecipeServ
     {
         var current = (await recipes.ReadAsync(id, null, ct)).Recipe;
         if (input.Version != current.Version) throw PlannerException.Conflict("Opskriften er ændret. Åbn den igen.");
+        var excluded = new PhotoExclusions(input.ExcludedPhotoKeys ?? []);
+        if (current.ImageUrl != null)
+            excluded.Add((await images.ReadAsync(id, true, ct)).Bytes, current.ImageCredit?.Url);
         if (!input.Generate)
         {
             var strict = (await settings.ReadAsync(ct)).SameSourcePhotosOnly;
-            var photo = await catalog.FindDishPhotoAsync(current.SourceSlug, strict, input.Draft, ai, ct);
+            var photo = await catalog.FindDishPhotoAsync(current.SourceSlug, strict, input.Draft, ai, excluded, ct);
             if (photo is not null) return drafts.Add(id, new(photo.Full, photo.Thumbnail, photo.ImageSourceSlug ?? photo.Slug));
-            if (strict) throw new PlannerException(422, "Der er intet foto fra opskriftens egen kilde. Du kan vælge et andet billedvalg eller gemme teksten alene.");
-            var webPhoto = await commons.FindAsync(input.Draft, ai, ct);
+            if (strict) throw new PlannerException(422, "Der blev ikke fundet et nyt foto af retten hos opskriftens egen kilde.");
+            var webPhoto = await commons.FindAsync(input.Draft, ai, excluded, ct);
             if (webPhoto is not null) return drafts.Add(id, webPhoto);
-            throw new PlannerException(422, "AI fandt ikke et sikkert match til retten i opskriftskilderne eller på Wikimedia Commons. Du kan uploade et foto eller gemme teksten alene.");
+            throw new PlannerException(422, "Der blev ikke fundet et nyt foto, der matcher retten, i opskriftskilderne eller på Wikimedia Commons.");
         }
         var description = input.Draft.Description + " Ingredients: " + string.Join(", ", input.Draft.Ingredients.Select(i => i.Name));
         byte[] bytes;
@@ -60,6 +64,7 @@ public sealed class RecipeImagesController(RecipeImageService images, RecipeServ
         { throw new PlannerException(503, "For at generere billeder skal du vælge en billedmodel under AI-forbindelse. Du kan også finde et kildefoto eller uploade et billede."); }
         using var stream = new MemoryStream(bytes);
         var data = await RecipeImageService.PrepareAsync(stream, 1, ct);
+        if (excluded.ContainsPhoto(data.Thumbnail)) throw new PlannerException(422, "Billedmodellen returnerede samme billede. Prøv igen for at få en ny variant.");
         return drafts.Add(id, new(data.Full, data.Thumbnail, null));
     }
 
@@ -95,4 +100,5 @@ public sealed class RecipeImagesController(RecipeImageService images, RecipeServ
 }
 
 public sealed record VersionResponse(Guid Version);
-public sealed record RecipePhotoRequest(Guid Version, RecipeInput Draft, bool Generate = false);
+public sealed record RecipePhotoRequest(Guid Version, RecipeInput Draft, bool Generate = false,
+    [MaxLength(1024)] string[]? ExcludedPhotoKeys = null);
