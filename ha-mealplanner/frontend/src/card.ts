@@ -19,7 +19,6 @@ export class MealPlannerCard extends LitElement {
   private detail?: RecipeDetail;
   private failed = false;
   private editing = false;
-  private editingAi = false;
   private removing = false;
   private actionError = "";
   private rights = {plan:false,edit:false};
@@ -169,8 +168,8 @@ export class MealPlannerCard extends LitElement {
     if(this.selected && this.sameSlot(this.selected,m))this.closeDialog();
     this.dispatchEvent(new CustomEvent("meal-changed",{bubbles:true,composed:true,detail:m}));
   }
-  private async editRecipe(ai:boolean){
-    this.editing=true;this.editingAi=ai;this.requestUpdate();await this.updateComplete;
+  private async editRecipe(){
+    this.editing=true;this.requestUpdate();await this.updateComplete;
     this.dialog?.querySelector<HTMLButtonElement>(".back")?.focus();
   }
   private dishMarks(m:Meal,compact=false){
@@ -219,9 +218,8 @@ export class MealPlannerCard extends LitElement {
         ${this.config?.calendar && this.rights.plan && m.type==="Dinner"?html`<button ?disabled=${this.removing} @click=${()=>{
           this.closeDialog();this.dispatchEvent(new CustomEvent("edit-day",{detail:m.date,bubbles:true,composed:true}));
         }}>${this.locale==="en"?"Choose another dinner":"Vælg en anden aftensmad"}</button>`:nothing}
-        ${this.rights.edit?html`<button ?disabled=${this.removing} @click=${()=>this.editRecipe(true)}>
-          <ha-icon aria-hidden="true" icon="mdi:robot-outline"></ha-icon> ${this.locale==="en"?"Update with AI":"Opdatér med AI"}</button>
-        <button ?disabled=${this.removing} @click=${()=>this.editRecipe(false)}>${this.locale==="en"?"Edit or update recipe":"Redigér eller opdatér opskrift"}</button>`:nothing}
+        ${this.rights.edit?html`<button ?disabled=${this.removing} @click=${this.editRecipe}>
+          <ha-icon aria-hidden="true" icon="mdi:pencil-outline"></ha-icon> ${this.locale==="en"?"Edit recipe":"Redigér opskrift"}</button>`:nothing}
         ${this.rights.plan?html`<button ?disabled=${this.removing} @click=${()=>void this.removeMeal(m)}>${this.locale==="en"?"Remove from this day":"Fjern fra denne dag"}</button>`:nothing}
       </div>`:nothing}${this.actionError?html`<p role="alert">${this.actionError}</p>`:nothing}
       ${this.config?.copy_meals ? html`<button class="action" @click=${()=>{
@@ -230,7 +228,7 @@ export class MealPlannerCard extends LitElement {
       }}>${this.locale==="en"?"Add to meal plan":"Sæt på madplanen"}</button>` : nothing}
       ${this.detail ? this.introduction(m,this.detail) : nothing}</div></div>
       <div class="recipe-body">${this.editing ? html`<button class="back" @click=${()=>{this.editing=false;this.requestUpdate();}}>${this.locale==="en"?"Back to recipe":"Tilbage til opskriften"}</button>
-        ${scheduledEditor(this.locale,b=>this.weekAction(m,"manage",b),{id:m.id,revision:m.revision,ai:this.editingAi,save:async(version,recipe,photoToken)=>{
+        ${scheduledEditor(this.locale,b=>this.weekAction(m,"manage",b),{id:m.id,revision:m.revision,save:async(version,recipe,photoToken)=>{
           await this.weekAction(m,"meal-update",{slot:this.mealSlot(m),version,recipe,photoToken});
           this.changedMeal(m);
         }})}` : this.detail ? this.details(m,this.detail) : this.failed ? html`<p role="alert">${t.failed}</p><button class="action" @click=${() => this.openMeal(m)}>${t.retry}</button>`

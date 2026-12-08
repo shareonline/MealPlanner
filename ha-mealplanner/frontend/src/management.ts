@@ -9,7 +9,7 @@ import {addDays, label, words, type Credit, type RecipeSource} from "./model";
 
 type Api = (request:unknown)=>Promise<unknown>;
 interface Reference {name:string;url:string;ingredients:string[];method:string}
-interface ScheduledEditor {id:string;revision:number;ai:boolean;save:(version:string,body:unknown,photoToken?:string)=>Promise<void>}
+interface ScheduledEditor {id:string;revision:number;save:(version:string,body:unknown,photoToken?:string)=>Promise<void>}
 interface PhotoPreview {token:string;thumbnail:string;credit:Credit|null;photoKeys?:string[];uploaded?:boolean}
 interface Item {id:string; name?:string; startDate?:string; endDate?:string; status?:string; version:string; favorite?:boolean; isStandard?:boolean}
 interface Page {items:Item[]; totalCount:number; pageNumber:number; pageSize:number; totalPages?:number; hasNextPage?:boolean; hasPreviousPage?:boolean}
@@ -48,6 +48,7 @@ class Management extends LitElement {
   scheduled?:ScheduledEditor;
   private reference?:Reference;
   private beforeProposal?:Detail;
+  private updateToolsOpen=false;
   private photoProposal?:PhotoPreview;
   private seenPhotoKeys=new Set<string>();
   private retryMessage="";
@@ -64,7 +65,7 @@ class Management extends LitElement {
     .wide,.line{flex-basis:100%}.line{display:flex;gap:.4rem;flex-wrap:wrap;align-items:end;margin:.45rem 0}.line input{min-width:3rem}
     .results{display:grid;gap:.3rem;margin:.75rem 0}.results button{text-align:start}.primary{background:var(--accent);color:var(--on-accent)}
     .photo{max-height:210px;max-width:100%;border-radius:8px}.flags label{display:flex;align-items:center;gap:.45rem}.flags input[type=checkbox]{width:18px;min-height:18px}.results small{color:var(--secondary-text-color);display:block}
-    .result{display:flex;flex-wrap:wrap;gap:6px}.result>button:first-child{flex:1;min-width:8rem}
+    .result{display:flex;flex-wrap:wrap;gap:6px}.result>button:first-child{flex:1;min-width:min(100%,8rem);min-height:44px;overflow-wrap:anywhere}
     .update-tools{margin:1rem 0}.update-tools summary{cursor:pointer;font-weight:600;padding:8px 0}
     .pagination{container-type:inline-size;border-top:1px solid var(--divider-color,#aaa);padding-top:.75rem}
     .page-meta,.page-links,.jump{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
@@ -135,6 +136,7 @@ class Management extends LitElement {
   private async openRecipe(id:string){await this.showRecipe(await this.api<Detail>("GET","recipes/{id}",{id}));}
   private async showRecipe(detail:Detail){
     this.detail=detail;this.thumbnail="";
+    this.updateToolsOpen=false;
     this.seenPhotoKeys.clear();this.retryMessage="";
     this.photoProposal=undefined;this.photoMode=detail.recipe.imageUrl?"":"match";
     if(!this.scheduled && detail.recipe.imageUrl) this.thumbnail=(await this.api<{thumbnail:string}>("GET","recipes/{id}/image",{id:detail.recipe.id})).thumbnail;
@@ -198,7 +200,10 @@ class Management extends LitElement {
   }
   private updateTools(d:Detail){
     const tr=this.tr.bind(this), r=d.recipe;
-    return html`<details class="update-tools" ?open=${this.scheduled?.ai || !!this.beforeProposal || !!this.photoProposal}><summary>${tr("Opdatér fra nettet eller AI","Update from the web or AI")}</summary>
+    return html`<details class="update-tools" ?open=${this.updateToolsOpen} @toggle=${(event:Event)=>{
+      const tools=event.currentTarget as HTMLDetailsElement;
+      if(tools.isConnected)this.updateToolsOpen=tools.open;
+    }}><summary><ha-icon aria-hidden="true" icon="mdi:robot-outline"></ha-icon> ${tr("Opdatér fra nettet eller AI","Update from the web or AI")}</summary>
       <form @submit=${(e:SubmitEvent)=>{e.preventDefault();const form=new FormData(e.target as HTMLFormElement);
         const url=String(form.get("url")||"").trim()||null, action=(e.submitter as HTMLButtonElement)?.value;
         void this.run(async()=>{
@@ -382,8 +387,7 @@ class Management extends LitElement {
       <div class="results" role="region" tabindex="-1" aria-label=${tr("Resultater","Results")}>${this.list?.items.map(i=>html`<div class="result"><button @click=${()=>void this.run(()=>this.open(i))}>${i.name||[i.startDate,i.endDate].join(" – ")} ${i.status==="Draft"?tr("· Udkast","· Draft"):""}
         ${rec&&!this.edit?html`<small>${[i.favorite?tr("★ Favorit","★ Favorite"):"",i.isStandard?tr("Standardret","Standard dish"):""].filter(Boolean).join(" · ")}</small>`:nothing}</button>
         ${rec&&this.edit?this.marks.render(i,this.language,this.call,true):nothing}
-        ${rec&&this.edit?html`<button aria-label=${tr("Redigér ","Edit ")+i.name} @click=${()=>void this.run(()=>this.open(i))}>${tr("Redigér","Edit")}</button>
-        <button aria-label=${tr("Slet ","Delete ")+i.name} @click=${()=>void this.run(()=>this.removeRecord(i))}>${tr("Slet","Delete")}</button>`:nothing}</div>`)}</div>
+        ${rec&&this.edit?html`<button aria-label=${tr("Slet ","Delete ")+i.name} @click=${()=>void this.run(()=>this.removeRecord(i))}>${tr("Slet","Delete")}</button>`:nothing}</div>`)}</div>
       ${this.list && !this.list.items.length?html`<p role="status">${tr("Ingen resultater","No results")}</p>`:nothing}
       ${this.list?this.pagination(this.list):nothing}`}
     </fieldset>${feedback}`;

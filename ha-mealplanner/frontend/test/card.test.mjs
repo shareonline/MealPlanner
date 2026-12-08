@@ -115,8 +115,10 @@ test("edit the opened meal, review online steps or an AI proposal, and remove on
     });
     await page.getByRole("button",{name:/Vis opskrift/}).click();
     const dialog=page.getByRole("dialog");
-    await dialog.getByRole("button",{name:"Opdatér med AI"}).click();
+    assert.equal(await dialog.getByRole("button",{name:"Opdatér med AI",exact:true}).count(),0);
+    await dialog.getByRole("button",{name:"Redigér opskrift",exact:true}).click();
     await dialog.getByText(/Dagen bruger en ældre version/).waitFor();
+    await dialog.getByText("Opdatér fra nettet eller AI",{exact:true}).click();
     await dialog.getByLabel(/Opskriftslink/).fill("https://foodhero.org/recipes/potatoes");
     await dialog.getByRole("button",{name:"Hent oplysninger fra nettet"}).click();
     await dialog.getByRole("button",{name:"Brug kildens fremgangsmåde"}).click();
@@ -666,6 +668,8 @@ test("library pagination requests only the selected filtered page and recovers w
         if(!path.includes("/week/manage"))return window.home.fetchWithAuth(path,opts);
         const request=JSON.parse(opts.body);
         if(request.method==="DELETE"){total--;return Response.json({});}
+        if(request.resource==="recipes/{id}")return Response.json({recipe:{id:request.id,version:"1",name:"Opskrift 1",
+          baseServings:2,nutritionPerServing:{},tags:[],seasonMonths:[]},ingredients:[],steps:[]});
         const {page,pageSize,search,favorite}=request.params;window.libraryPages.push(request.params);
         const totalCount=search==="missing"?0:favorite?31:total;
         const start=(page-1)*pageSize,totalPages=Math.ceil(totalCount/pageSize);
@@ -676,6 +680,10 @@ test("library pagination requests only the selected filtered page and recovers w
     await page.getByRole("button",{name:"Opskrifter og planer"}).click();
     const nav=page.getByRole("navigation",{name:"Sidevalg"});
     await nav.getByText("1–15 af 151 opskrifter").waitFor();
+    assert.equal(await page.getByRole("button",{name:"Redigér Opskrift 1",exact:true}).count(),0);
+    await page.getByRole("button",{name:"Opskrift 1",exact:true}).press("Enter");
+    assert.equal(await page.getByLabel("Opskriftens navn",{exact:true}).inputValue(),"Opskrift 1");
+    await page.getByRole("button",{name:/Tilbage til listen/}).click();
     assert(await nav.getByRole("button",{name:"Forrige side"}).isDisabled());
     await nav.getByRole("button",{name:"Side 11",exact:true}).click();
     await nav.getByText("151 af 151 opskrifter").waitFor();
