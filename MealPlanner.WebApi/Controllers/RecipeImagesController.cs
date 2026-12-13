@@ -68,6 +68,16 @@ public sealed class RecipeImagesController(RecipeImageService images, RecipeServ
         return drafts.Add(id, new(data.Full, data.Thumbnail, null));
     }
 
+    [HttpPost("preview-link"), Authorize(Policy = "Edit")]
+    public async Task<PhotoPreview> PreviewLink(Guid id, RecipePhotoLinkRequest input, [FromServices] PhotoRecipeCatalog catalog,
+        [FromServices] SettingsService settings, [FromServices] RecipePhotoDrafts drafts, CancellationToken ct)
+    {
+        var recipe = (await recipes.ReadAsync(id, null, ct)).Recipe;
+        if (input.Version != recipe.Version) throw PlannerException.Conflict("Opskriften er ændret. Åbn den igen.");
+        var strict = (await settings.ReadAsync(ct)).SameSourcePhotosOnly;
+        return drafts.Add(id, await catalog.ReadPhotoLinkAsync(input.Url, recipe.SourceSlug, strict, ct));
+    }
+
     [HttpPost("preview-upload"), Consumes("multipart/form-data"), Authorize(Policy = "Edit"), RequestSizeLimit(RecipeImageService.MaxBytes + 65536)]
     public async Task<PhotoPreview> PreviewUpload(Guid id, [FromQuery, BindRequired] Guid version, IFormFile file,
         [FromServices] RecipePhotoDrafts drafts, CancellationToken ct)
@@ -100,5 +110,6 @@ public sealed class RecipeImagesController(RecipeImageService images, RecipeServ
 }
 
 public sealed record VersionResponse(Guid Version);
+public sealed record RecipePhotoLinkRequest(Guid Version, [Required, MaxLength(4096)] string Url);
 public sealed record RecipePhotoRequest(Guid Version, RecipeInput Draft, bool Generate = false,
     [MaxLength(1024)] string[]? ExcludedPhotoKeys = null);

@@ -29,7 +29,8 @@ public sealed class GenerationService(PlannerDbContext db, RecipeService recipes
     }
 
     public async Task<MealInput[]> SelectMealsAsync(GeneratePlan request, PlannerSettings settings, DateOnly start, int days,
-        CancellationToken ct, IReadOnlyDictionary<DateOnly, Guid>? excluded = null)
+        CancellationToken ct, IReadOnlyDictionary<DateOnly, Guid>? excluded = null,
+        DinnerRequirement? requirement = null, Guid[]? previousDinners = null)
     {
         if (start.DayNumber > DateOnly.MaxValue.DayNumber - days + 1) throw PlannerException.Invalid("Date range exceeds the supported calendar.");
         var catalog = await recipes.Latest.Where(r =>
@@ -43,7 +44,7 @@ public sealed class GenerationService(PlannerDbContext db, RecipeService recipes
             .Distinct().ToListAsync(ct);
         var servings = request.Servings ?? settings.Servings;
         var choices = DinnerPlanner.BuildChoices(start, days, servings, request, settings, catalog, history,
-            ingredientRows.ToLookup(i => i.RecipeId, i => i.IngredientKey), excluded);
+            ingredientRows.ToLookup(i => i.RecipeId, i => i.IngredientKey), excluded, requirement, previousDinners);
         var ids = request.UseAi ? await ai.SelectAsync(choices, settings, ct) : choices.Select(d => d.Recipes[0].Id).ToArray();
         var meals = new List<MealInput>();
         for (int index = 0; index < choices.Count; index++)

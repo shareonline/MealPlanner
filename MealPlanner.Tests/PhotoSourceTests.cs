@@ -12,6 +12,31 @@ namespace MealPlanner.Tests;
 public sealed class PhotoCacheTests
 {
     [Fact]
+    public async Task DirectPhotoLinkPreservesCreditAndHonorsTheRecipeSourceSetting()
+    {
+        const string url = "https://mummum.dk/wp-content/uploads/2019/04/chili-con-carne-img.jpg-5-1536x1536.jpg.webp";
+        const string source = "web_www.mummum.dk~chili-con-carne~";
+        var ct = TestContext.Current.CancellationToken;
+        using var http = new HttpClient(new PhotoCatalogueFixture());
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        using var shelf = new PhotoRecipeCache(null, NullLogger<PhotoRecipeCache>.Instance);
+        var catalog = new PhotoRecipeCatalog(http, memory, null!, shelf, NullLogger<PhotoRecipeCatalog>.Instance);
+        var photo = await catalog.ReadPhotoLinkAsync(url, source, true, ct);
+        Assert.Equal(url, photo.WebCredit?.Url);
+        using var thumbnail = SKBitmap.Decode(photo.Thumbnail);
+        Assert.Equal(320, thumbnail.Width);
+        Assert.Equal(422, (await Assert.ThrowsAsync<MealPlanner.Application.PlannerException>(
+            () => catalog.ReadPhotoLinkAsync(url, "chili", true, ct))).Status);
+        Assert.Equal(415, (await Assert.ThrowsAsync<MealPlanner.Application.PlannerException>(
+            () => catalog.ReadPhotoLinkAsync("https://mummum.dk/chili-con-carne/", null, false, ct))).Status);
+        const string arlaPhoto = "https://images.arla.com/recordid/sample/dish.webp";
+        var arla = await catalog.ReadPhotoLinkAsync(arlaPhoto, "web_www.arla.dk~opskrifter~chili-con-carne~", true, ct);
+        Assert.Equal(arlaPhoto, arla.WebCredit?.Url);
+        Assert.Equal(422, (await Assert.ThrowsAsync<MealPlanner.Application.PlannerException>(
+            () => catalog.ReadPhotoLinkAsync(arlaPhoto, source, true, ct))).Status);
+    }
+
+    [Fact]
     public async Task HighestResolutionPhotoRetainsRecipeIdentityAndHonorsSourceSwitch()
     {
         var ct = TestContext.Current.CancellationToken;

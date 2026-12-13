@@ -12,8 +12,12 @@ internal sealed record PhotoSource(string Host, string Index)
 {
     internal static readonly PhotoSource FoodHero = new("foodhero.org", "https://foodhero.org/sitemap.xml");
     internal static readonly PhotoSource MakeBetterFood = new("makebetterfood.com", "https://www.makebetterfood.com/recipes/entrees/");
+    internal static readonly PhotoSource Arla = new("arla.dk", "https://www.arla.dk/sitemap.xml?type=Modules.Recipes.Business.SitemapUrlWriter.RecipeSitemapUrlWriter");
+    internal static readonly PhotoSource Gourministeriet = new("gourministeriet.dk", "https://gourministeriet.dk/kategori/her-finder-du-de-seneste-opskrifter-paa-gourministeriet/");
+    internal bool UsesWordPress => this != FoodHero && this != MakeBetterFood && this != Arla && this != Gourministeriet;
     internal static PhotoSource FromHost(string host) => host switch {
-        "foodhero.org" => FoodHero, "makebetterfood.com" => MakeBetterFood,
+        "foodhero.org" => FoodHero, "makebetterfood.com" => MakeBetterFood, "arla.dk" => Arla,
+        "gourministeriet.dk" => Gourministeriet,
         "mummum.dk" => new(host, "https://mummum.dk/wp-json/wp/v2/posts?categories=12&per_page=100&_fields=link"),
         _ => new(host, $"https://{host}/wp-json/wp/v2/posts?per_page=100&_fields=link")
     };
@@ -22,6 +26,7 @@ internal sealed record PhotoSource(string Host, string Index)
     {
         if (!Trusted(uri) || uri.Query.Length > 0 || uri.Fragment.Length > 0) return null;
         var path = uri.AbsolutePath;
+        if (this == Arla && (!path.StartsWith("/opskrifter/", StringComparison.Ordinal) || uri.Segments.Length != 3)) return null;
         string key;
         if (this == FoodHero || this == MakeBetterFood)
         {
@@ -34,6 +39,14 @@ internal sealed record PhotoSource(string Host, string Index)
     }
 
     internal bool Owns(string key) => RecipeCredit.FromSlug(key) is {} credit && Trusted(new Uri(credit.Url));
+
+    internal static bool IsRecipeHost(string? slug, Uri photo)
+    {
+        if (RecipeCredit.FromSlug(slug) is not {} credit) return false;
+        var host = new Uri(credit.Url).Host;
+        var domain = host.StartsWith("www.", StringComparison.Ordinal) ? host[4..] : host;
+        return FromHost(domain).Trusted(photo, image: true);
+    }
 
     private static Regex Pattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.Singleline,
         TimeSpan.FromSeconds(1));
@@ -48,12 +61,14 @@ internal sealed record PhotoSource(string Host, string Index)
         .Select(match => Uri.TryCreate(index, WebUtility.HtmlDecode(match.Groups["url"].Value), out var uri) ? ToKey(uri) : null)
         .OfType<string>().Distinct().Take(150).ToArray();
 
-    internal bool Trusted(Uri uri) => uri.Scheme == "https" && (uri.Host == Host || uri.Host == "www." + Host)
+    internal bool Trusted(Uri uri, bool image = false) => uri.Scheme == "https" && (uri.Host == Host || uri.Host == "www." + Host
+        || image && this == Arla && uri.Host == "images.arla.com")
         && uri.IsDefaultPort && uri.UserInfo.Length == 0;
 
     internal string[] Keys(string body)
     {
-        if (this != FoodHero && this != MakeBetterFood)
+        if (this == Gourministeriet) return GourministerietHtml.RecipeLinks(body, this);
+        if (UsesWordPress)
         {
             using var index = JsonDocument.Parse(body);
             if (index.RootElement.ValueKind != JsonValueKind.Array) return [];
@@ -67,7 +82,7 @@ internal sealed record PhotoSource(string Host, string Index)
                 .Where(k => RecipeCredit.FromSlug(k) != null).Distinct().ToArray();
         XNamespace ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
         return XDocument.Parse(body).Descendants(ns + "loc").Select(n =>
-            Uri.TryCreate(n.Value, UriKind.Absolute, out var uri) && Trusted(uri) && uri.AbsolutePath.StartsWith("/recipes/", StringComparison.Ordinal)
+            Uri.TryCreate(n.Value, UriKind.Absolute, out var uri)
                 ? ToKey(uri) : null).OfType<string>()
             .Distinct().ToArray();
     }

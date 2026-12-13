@@ -47,17 +47,18 @@ public sealed class RecipeImageService(PlannerDbContext db, RecipeService recipe
     internal async Task<Guid> StoreAsync(Guid id, Guid version, (byte[] Full, byte[] Thumbnail) data, CancellationToken ct, string? sourceSlug = null)
     {
         var recipe = await recipes.ForUpdateAsync(id, version, ct);
-        await SetPhotoAsync(db, id, new(data.Full, data.Thumbnail, sourceSlug), ct);
+        await SetPhotoAsync(db, recipe, new(data.Full, data.Thumbnail, sourceSlug), ct);
         await db.SaveChangesAsync(ct);
         return recipe.Version;
     }
 
-    internal static async Task SetPhotoAsync(PlannerDbContext db, Guid id, PreparedPhoto data, CancellationToken ct)
+    internal static async Task SetPhotoAsync(PlannerDbContext db, Recipe recipe, PreparedPhoto data, CancellationToken ct)
     {
-        if (data.WebCredit is not null && await db.Settings.AnyAsync(s => s.SameSourcePhotosOnly, ct))
+        if (data.WebCredit is {} credit && !PhotoSource.IsRecipeHost(recipe.SourceSlug, new Uri(credit.Url)) &&
+            await db.Settings.AnyAsync(s => s.SameSourcePhotosOnly, ct))
             throw PlannerException.Conflict("Husstanden bruger nu kun fotos fra opskriftens kilde. Fjern netbilledet, og gem igen.");
-        var image = await db.RecipeImages.FindAsync([id], ct);
-        if (image is null) db.Add(image = new RecipeImage { RecipeId = id });
+        var image = await db.RecipeImages.FindAsync([recipe.Id], ct);
+        if (image is null) db.Add(image = new RecipeImage { RecipeId = recipe.Id });
         image.Full = data.Full;
         image.Thumbnail = data.Thumbnail;
         image.SourceSlug = data.SourceSlug;

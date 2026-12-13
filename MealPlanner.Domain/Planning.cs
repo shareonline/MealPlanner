@@ -55,7 +55,7 @@ public sealed class PlannerSettings
     public int WeekendMinutes { get; set; } = 90;
     public string Preferences { get; set; } = "";
     public static IReadOnlyList<string> BuiltInSources { get; } = Array.AsReadOnly(new[] { "mummum.dk", "foodhero.org", "makebetterfood.com" });
-    public string[] RecipeSources { get; set; } = BuiltInSources.ToArray();
+    public string[] RecipeSources { get; set; } = ["mummum.dk", "arla.dk", "foodhero.org", "makebetterfood.com"];
     public IReadOnlyList<string> BuiltInRecipeSources => BuiltInSources;
     public string[] DisabledRecipeSources { get; set; } = [];
     public int RyeBreadDays { get; set; } = 1;
@@ -73,6 +73,8 @@ public sealed class KitchenConnection
     public int Id { get; set; } = 1;
     public Guid Version { get; set; }
     public string Provider { get; set; } = "environment";
+    public string? CodexModel { get; set; }
+    public string? CodexEffort { get; set; }
     public string Model { get; set; } = "";
     public string Endpoint { get; set; } = "";
     public string ImageModel { get; set; } = "";

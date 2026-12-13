@@ -3,8 +3,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MealPlanner.Infrastructure.Persistence;
 
+public sealed class DinnerHistory
+{
+    public DateOnly Date { get; set; }
+    public Guid[] RecipeIds { get; set; } = [];
+}
+
 public sealed class PlannerDbContext(DbContextOptions<PlannerDbContext> options) : DbContext(options)
 {
+    public DbSet<DinnerHistory> DinnerHistories => Set<DinnerHistory>();
     public DbSet<Recipe> Recipes => Set<Recipe>();
     public DbSet<RecipeRevision> RecipeRevisions => Set<RecipeRevision>();
     public DbSet<Ingredient> Ingredients => Set<Ingredient>();
@@ -19,6 +26,7 @@ public sealed class PlannerDbContext(DbContextOptions<PlannerDbContext> options)
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.ApplyConfigurationsFromAssembly(typeof(PlannerDbContext).Assembly);
+        model.Entity<DinnerHistory>().HasKey(h => h.Date);
         var connection = model.Entity<KitchenConnection>();
         connection.Property(c => c.Id).ValueGeneratedNever();
         connection.Property(c => c.Version).IsConcurrencyToken();

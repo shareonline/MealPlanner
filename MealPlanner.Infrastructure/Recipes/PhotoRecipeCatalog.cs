@@ -23,7 +23,7 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
         return settings.RecipeSources.Except(settings.DisabledRecipeSources).Select(PhotoSource.FromHost).ToArray();
     }
 
-    private static readonly Regex Schema = new("""<script\b[^>]*type=["']application/ld\+json["'][^>]*>(.*?)</script>""",
+    private static readonly Regex Schema = new("""<script\b[^>]*type=["']application/ld(?:\+|&#x0*2b;|&#0*43;)json["'][^>]*>(.*?)</script>""",
         RegexOptions.IgnoreCase | RegexOptions.Singleline, TimeSpan.FromSeconds(1));
     private static readonly string[][] Terms = [
         ["chicken", "poultry", "kylling", "kyllingebryst"], ["pork", "ham", "sausage", "svin", "svinekoed", "bacon", "skinke"],
@@ -43,12 +43,26 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
         {
             progress?.Invoke(source.Host.Split('.')[0], null);
             string[] matches = [];
-            if (!string.IsNullOrWhiteSpace(search) && search.Length <= 160 && source != PhotoSource.FoodHero && source != PhotoSource.MakeBetterFood)
+            if (!string.IsNullOrWhiteSpace(search) && search.Length <= 160 && source.UsesWordPress)
                 matches = await IndexAsync(source, ct, search);
             var keys = await IndexAsync(source, ct);
-            yield return matches.Concat(keys).Concat(shelf.Slugs().Where(source.Owns)).Distinct()
+            var available = matches.Concat(keys).Concat(shelf.Slugs().Where(source.Owns)).Distinct()
                 .Where(key => !taken.Contains(RecipeService.DishKey(RecipeCredit.DishSlug(key)))).ToArray();
+            yield return source == PhotoSource.Arla && search != null ? Shortlist(available, search) : available;
         }
+    }
+
+    // Keep large sitemaps within the model's input budget while retaining relevant dishes.
+    private static string[] Shortlist(string[] keys, string search)
+    {
+        if (keys.Length <= 150) return keys;
+        var terms = Regex.Matches(search.ToLowerInvariant(), @"[\p{L}\d]{3,}").Select(m => m.Value)
+            .Select(t => t.Replace("æ", "ae").Replace("ø", "o").Replace("å", "a")).Distinct().ToArray();
+        return keys.OrderByDescending(k => {
+            var slug = RecipeCredit.DishSlug(k);
+            return terms.Count(t => slug.Contains(t, StringComparison.Ordinal));
+        })
+            .Take(150).ToArray();
     }
 
     private async Task<string[]> IndexAsync(PhotoSource source, CancellationToken ct, string? search = null)
@@ -69,7 +83,7 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
                     try { index = source.Keys(await response.Content.ReadAsStringAsync(timeout.Token)); }
                     catch (JsonException) { /* Some sites serve an HTML page on unknown WordPress routes. */ }
                 }
-                if (index.Length == 0 && search == null && !PlannerSettings.BuiltInSources.Contains(source.Host))
+                if (index.Length == 0 && search == null && source.UsesWordPress && !PlannerSettings.BuiltInSources.Contains(source.Host))
                 {
                     var home = new Uri($"https://{source.Host}/");
                     using var page = await FetchAsync(home, "/", source, timeout.Token);
@@ -91,7 +105,8 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
 
     public async Task<List<PhotoRecipe>> ForWeekAsync(PlannerSettings settings, int days, CancellationToken ct, Action<string,int?>? progress = null, string? keywords = null)
     {
-        var groups = ProteinMix.Week(settings.ProteinWeights).Take(days).GroupBy(p => p)
+        // A single replacement has no assigned protein. Sample across the whole catalogue.
+        var groups = days == 1 ? [] : ProteinMix.Week(settings.ProteinWeights).Take(days).GroupBy(p => p)
             .Select(g => (Terms: Terms[Array.IndexOf(ProteinMix.Groups, g.Key)], Count: g.Count())).ToArray();
         var options = new List<PhotoRecipe>();
         var filter = new SuggestionFilter(settings);
@@ -99,13 +114,14 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
         var dishes = new HashSet<string>();
         var warm = shelf.Slugs().ToHashSet();
         var terms = Regex.Matches((keywords ?? "").ToLowerInvariant(), @"[\p{L}]{3,}").Select(m => m.Value)
-            .Distinct().ToHashSet();
+            .Where(t => t is not ("med" or "with" or "and"))
+            .Select(t => t.Replace("æ", "ae").Replace("ø", "oe").Replace("å", "aa")).ToHashSet();
         static bool Matches(string key, string[] terms) => RecipeCredit.DishSlug(key).Split('-').Any(terms.Contains);
 
         await foreach (var keys in AvailableSourcesAsync(ct, progress))
         {
             Random.Shared.Shuffle(keys);
-            var ordered = keys.OrderByDescending(warm.Contains).ToArray();
+            var ordered = days == 1 ? keys : keys.OrderByDescending(warm.Contains).ToArray();
             var tried = new HashSet<string>();
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             budget.CancelAfter(TimeSpan.FromSeconds(30));
@@ -136,17 +152,22 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
                 var before = options.Count;
                 await Collect(ranked, () => options.Count >= before + days + 2);
             }
+            // Offer alternatives even when a household has put 100% on one group.
+            var varied = Terms.SelectMany(group => ordered.Where(k => Matches(k, group)).Take(2)).Distinct().ToArray();
+            Random.Shared.Shuffle(varied);
+            await Collect(varied, () => options.Count >= 6);
             foreach (var group in groups)
                 await Collect(ordered.Where(k => Matches(k, group.Terms)).Take(group.Count * 4 + 8),
                     () => options.Count(r => Matches(r.Slug, group.Terms)) >= group.Count + 1);
 
             // Some dinners have no protein word in the title.
-            if (keys.Length > 0 && !PhotoSource.FoodHero.Owns(keys[0]))
-                await Collect(ordered, () => options.Count >= days);
+            var target = days == 1 ? 6 : days;
+            if (keys.Length > 0 && (days == 1 || !PhotoSource.FoodHero.Owns(keys[0])))
+                await Collect(ordered, () => options.Count >= target);
             progress?.Invoke("candidates_checked", tried.Count);
             progress?.Invoke("candidates_total", options.Count);
             ct.ThrowIfCancellationRequested();
-            if (options.Count >= days && groups.All(g => options.Count(r => Matches(r.Slug, g.Terms)) >= g.Count)) break;
+            if (options.Count >= target) break;
         }
         if (options.Count == 0 || (options.Count < days && string.IsNullOrWhiteSpace(keywords))) throw Unavailable();
         await SelectPhotosAsync(options, settings.SameSourcePhotosOnly, ct);
@@ -202,8 +223,9 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
         foreach (var source in await SourcesAsync(ct))
         {
             if (sameSourceOnly && !source.Owns(sourceSlug!)) continue;
-            var keys = (await IndexAsync(source, ct)).Concat(shelf.Slugs().Where(source.Owns)).Distinct()
-                .Where(k => k != sourceSlug && !excluded.ContainsSource(RecipeCredit.FromSlug(k)?.Url)).ToList();
+            var available = (await IndexAsync(source, ct)).Concat(shelf.Slugs().Where(source.Owns)).Distinct()
+                .Where(k => k != sourceSlug && !excluded.ContainsSource(RecipeCredit.FromSlug(k)?.Url)).ToArray();
+            var keys = (source == PhotoSource.Arla ? Shortlist(available, dish.Name) : available).ToList();
             for (var attempt = 0; attempt < 3 && keys.Count > 0; attempt++)
             {
                 string key;
@@ -230,6 +252,31 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
         catch (OperationCanceledException) when (!caller.IsCancellationRequested) { return null; }
     }
 
+    public async Task<PreparedPhoto> ReadPhotoLinkAsync(string url, string? recipeSource, bool sameSourceOnly, CancellationToken ct)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
+            !uri.IsDefaultPort || uri.UserInfo.Length != 0 || uri.HostNameType != UriHostNameType.Dns)
+            throw PlannerException.Invalid("Indsæt et direkte HTTPS-link til et billede på en offentlig hjemmeside.");
+        if (sameSourceOnly && !PhotoSource.IsRecipeHost(recipeSource, uri))
+            throw new PlannerException(422, "Husstanden bruger kun fotos fra opskriftens kilde. Vælg et billedlink fra samme hjemmeside.");
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(http.Timeout);
+        try
+        {
+            using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            if (!response.IsSuccessStatusCode)
+                throw new PlannerException(422, "Billedet kunne ikke hentes. Kontrollér det direkte billedlink.");
+            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
+            var data = await RecipeImageService.PrepareAsync(stream, 1, timeout.Token);
+            return new(data.Full, data.Thumbnail, null, new(uri.Host, uri.AbsoluteUri, null, null));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException || ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            throw new PlannerException(422, "Billedet kunne ikke hentes. Kontrollér det direkte billedlink.");
+        }
+    }
+
     public async Task<RecipeReference> ReadReferenceAsync(string url, CancellationToken ct)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) throw PlannerException.Invalid("Ugyldigt opskriftslink.");
@@ -247,7 +294,11 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
         using var page = await FetchAsync(uri, uri.AbsolutePath, source, ct);
         if (page is null) return null;
         var html = await page.Content.ReadAsStringAsync(ct);
-        try { return source == PhotoSource.MakeBetterFood ? PhotoSource.ParseMakeBetterFood(html) : ParseRecipeSchema(html); }
+        try
+        {
+            if (source == PhotoSource.MakeBetterFood) return PhotoSource.ParseMakeBetterFood(html);
+            return ParseRecipeSchema(html) ?? (source == PhotoSource.Gourministeriet ? GourministerietHtml.ReadRecipe(html) : null);
+        }
         catch (RegexMatchTimeoutException) { return null; }
     }
 
@@ -269,7 +320,7 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
             long bestPixels = 0;
             foreach (var url in content.Images.Distinct().Take(5))
             {
-                if (!Uri.TryCreate(uri, url, out var image) || !source.Trusted(image) ||
+                if (!Uri.TryCreate(uri, url, out var image) || !source.Trusted(image, image: true) ||
                     !image.AbsolutePath.StartsWith(directory, StringComparison.Ordinal) || image.AbsolutePath == uri.AbsolutePath) continue;
                 try
                 {
@@ -380,8 +431,10 @@ public sealed class PhotoRecipeCatalog(HttpClient http, IMemoryCache cache, Reci
             {
                 var status = (int)response.StatusCode;
                 log.LogDebug("{Host} returned HTTP {Status} for {Path}", source.Host, status, uri.AbsolutePath);
+                if (status == 403 && source == PhotoSource.Gourministeriet)
+                    throw new PlannerException(422, "Gourministeriet afviste automatisk hentning fra denne installation (HTTP 403).", "photo_source");
                 if (status is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is {} location &&
-                    Uri.TryCreate(uri, location, out var next) && source.Trusted(next) &&
+                    Uri.TryCreate(uri, location, out var next) && source.Trusted(next, image: imageDirectory != null) &&
                     (imageDirectory == null ? next.AbsolutePath.TrimEnd('/') == path.TrimEnd('/') :
                         next.AbsolutePath.StartsWith(imageDirectory, StringComparison.Ordinal)))
                 { uri = next; redirects++; continue; }

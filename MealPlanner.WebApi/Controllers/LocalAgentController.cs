@@ -12,11 +12,12 @@ public sealed class LocalAgentController(LocalKitchenAgent agent) : ControllerBa
     public IActionResult Identity() => Ok(new { worker = User.IsInRole("Worker") });
 
     [HttpPost("claim")]
-    public ActionResult<AgentJob> Claim([FromQuery] bool containerCodex = false, [FromQuery] bool jsonResults = false, [FromQuery] string? release = null)
+    public ActionResult<AgentJob> Claim([FromQuery] bool containerCodex = false, [FromQuery] bool jsonResults = false,
+        [FromQuery] string? release = null, [FromQuery] Guid? claimId = null)
     {
         var address = HttpContext.Connection.RemoteIpAddress;
         var inContainer = containerCodex && address is not null && System.Net.IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address);
-        return agent.Claim(inContainer, jsonResults, release) is { } job ? Ok(job) : NoContent();
+        return agent.Claim(inContainer, jsonResults, release, claimId) is { } job ? Ok(job) : NoContent();
     }
 
     [HttpPost("{id:guid}/heartbeat")]

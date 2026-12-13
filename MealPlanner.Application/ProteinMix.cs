@@ -18,9 +18,9 @@ public static class ProteinMix
         return Groups.Length - 1;
     }
 
-    // Largest deficit against the requested cumulative shares. A zero share is a last resort.
+    // Break ties between otherwise suitable dinners using the deficit against the desired mix.
     public static int Priority(int group, int[] weights, int[] counts, int planned) =>
-        weights[group] == 0 ? int.MinValue : weights[group] * (planned + 1) - counts[group] * 100;
+        weights[group] * (planned + 1) - counts[group] * 100;
 
     public static string[] Week(int[] weights)
     {

@@ -13,7 +13,7 @@ public sealed class RecipeSourceSettingsTests(ApiFixture api) : IClassFixture<Ap
     {
         var ct = TestContext.Current.CancellationToken;
         var settings = (await api.Admin.GetFromJsonAsync<JsonObject>("/api/settings", ct))!;
-        Assert.Equal("mummum.dk", (string?)settings["recipeSources"]![0]);
+        Assert.True(JsonNode.DeepEquals(new JsonArray("mummum.dk", "arla.dk", "foodhero.org", "makebetterfood.com"), settings["recipeSources"]));
         Assert.Equal("", (string?)settings["preferences"]);
         settings["recipeSources"] = new JsonArray("kitchen.example", "mummum.dk", "foodhero.org", "makebetterfood.com");
         settings["disabledRecipeSources"] = new JsonArray("foodhero.org", "makebetterfood.com");

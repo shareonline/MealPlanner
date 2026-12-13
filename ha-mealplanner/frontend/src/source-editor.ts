@@ -5,7 +5,8 @@ import type {Household, Translate} from "./kitchen-forms";
 
 const name = "mealplanner-sources-" + version.replaceAll(".", "-");
 const tag = unsafeStatic(name);
-const names:Record<string,string> = {"mummum.dk":"Mummum","foodhero.org":"Food Hero","makebetterfood.com":"Make Better Food"};
+const names:Record<string,string> = {"mummum.dk":"Mummum","foodhero.org":"Food Hero","makebetterfood.com":"Make Better Food",
+  "arla.dk":"Arla","gourministeriet.dk":"Gourministeriet"};
 
 export class RecipeSourceEditor extends LitElement {
   static properties = {household:{attribute:false},tr:{attribute:false}};
@@ -33,7 +34,8 @@ export class RecipeSourceEditor extends LitElement {
     try {
       const url=new URL(raw.includes("://")?raw:"https://"+raw);
       const host=url.hostname.replace(/^www\./,"");
-      if(url.protocol!=="https:" || url.port || url.username || url.password || url.pathname!=="/" || url.search || url.hash ||
+      const recipeIndex=host==="arla.dk" && /^\/opskrifter\/?$/.test(url.pathname);
+      if(url.protocol!=="https:" || url.port || url.username || url.password || (url.pathname!=="/" && !recipeIndex) || url.search || url.hash ||
         !/^[a-z0-9.-]+\.[a-z]+$/.test(host) || host.length>200 || this.hosts.includes(host)) throw Error();
       this.hosts.push(host); input.value=""; this.requestUpdate();
     } catch {input.setCustomValidity(this.tr("Indtast et nyt domæne, fx madblog.dk.","Enter a new domain such as foodblog.com."));input.reportValidity();}
@@ -54,7 +56,7 @@ export class RecipeSourceEditor extends LitElement {
       <label>${tr("Ny opskriftskilde","New recipe source")}<input type="text" inputmode="url" placeholder="madblog.dk" @input=${(e:Event)=>(e.target as HTMLInputElement).setCustomValidity("")}
         @keydown=${(e:KeyboardEvent)=>{if(e.key==="Enter"){e.preventDefault();this.add();}}}></label>
       <button type="button" ?disabled=${this.hosts.length>=30} @click=${()=>this.add()}>${tr("Tilføj kilde","Add source")}</button>
-      <small>${tr("Vi læser strukturerede opskrifter via sidens WordPress-indeks eller links på forsiden.","We find structured recipes through the site's WordPress index or links on its homepage.")}</small>
+      <small>${tr("MealPlanner finder opskrifter via sidens opskriftsliste eller links på forsiden.","MealPlanner finds recipes through the site's recipe index or links on its homepage.")}</small>
     </fieldset>`;
   }
 }

@@ -17,7 +17,7 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261207170450_OrderedRecipeSources";
+    public override string LastMigrationId => "20261213115905_CodexPreferences";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -72,6 +72,12 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
             {
                 b.Property<int>("Id")
                     .HasColumnType("integer");
+
+                b.Property<string>("CodexEffort")
+                    .HasColumnType("text");
+
+                b.Property<string>("CodexModel")
+                    .HasColumnType("text");
 
                 b.Property<string>("Endpoint")
                     .IsRequired()
@@ -323,7 +329,7 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
                         Preferences = "",
                         PreferredIngredients = new string[0],
                         ProteinWeights = new[] { 30, 20, 20, 15, 15 },
-                        RecipeSources = new[] { "mummum.dk", "foodhero.org", "makebetterfood.com" },
+                        RecipeSources = new[] { "mummum.dk", "arla.dk", "foodhero.org", "makebetterfood.com" },
                         RyeBreadDays = 1,
                         SameSourcePhotosOnly = false,
                         ScheduleEnabled = false,
@@ -562,6 +568,20 @@ partial class PlannerDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("IngredientKey");
 
                 b.ToTable("ShoppingChecks");
+            });
+
+        modelBuilder.Entity("MealPlanner.Infrastructure.Persistence.DinnerHistory", b =>
+            {
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date");
+
+                b.PrimitiveCollection<Guid[]>("RecipeIds")
+                    .IsRequired()
+                    .HasColumnType("uuid[]");
+
+                b.HasKey("Date");
+
+                b.ToTable("DinnerHistories");
             });
 
         modelBuilder.Entity("MealPlanner.Domain.GenerationRecord", b =>

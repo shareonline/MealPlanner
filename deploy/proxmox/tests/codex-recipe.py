@@ -7,6 +7,14 @@ import time
 
 assert sys.argv[1] == "exec"
 prompt = sys.stdin.read()
+if "Create one dinner recipe" in prompt or "Create seven different dinner recipes" in prompt:
+    schema = json.loads(Path(sys.argv[sys.argv.index("--output-schema") + 1]).read_text())
+    assert schema["properties"]["recipes"]["minItems"] == (7 if "Create seven" in prompt else 1)
+else:
+    assert "--output-schema" not in sys.argv
+if "Create one dinner recipe" not in prompt or "--model" in sys.argv:
+    assert sys.argv[sys.argv.index("--model") + 1] == "gpt-6.2-sol"
+    assert "model_reasoning_effort=low" in sys.argv
 recipe = {"name": "Bønnegryde fra containertesten", "baseServings": 2, "cookingMinutes": 20,
           "nutritionPerServing": {"calories": 500, "proteinGrams": 40},
           "ingredients": [{"name": "Bønner", "quantity": 300, "unit": "Gram"}],

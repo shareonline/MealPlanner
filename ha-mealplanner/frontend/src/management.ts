@@ -10,7 +10,7 @@ import {addDays, label, words, type Credit, type RecipeSource} from "./model";
 type Api = (request:unknown)=>Promise<unknown>;
 interface Reference {name:string;url:string;ingredients:string[];method:string}
 interface ScheduledEditor {id:string;revision:number;save:(version:string,body:unknown,photoToken?:string)=>Promise<void>}
-interface PhotoPreview {token:string;thumbnail:string;credit:Credit|null;photoKeys?:string[];uploaded?:boolean}
+interface PhotoPreview {token:string;thumbnail:string;credit:Credit|null;photoKeys?:string[];manual?:boolean}
 interface Item {id:string; name?:string; startDate?:string; endDate?:string; status?:string; version:string; favorite?:boolean; isStandard?:boolean}
 interface Page {items:Item[]; totalCount:number; pageNumber:number; pageSize:number; totalPages?:number; hasNextPage?:boolean; hasPreviousPage?:boolean}
 interface Ingredient {name:string; quantity:number|null; unit:string; note?:string}
@@ -196,7 +196,7 @@ class Management extends LitElement {
     }
     const preview=await this.api<PhotoPreview>("POST","recipes/{id}/image/preview-upload",{
       id:r.id,params:{version:r.version},file:data.split(",")[1]});
-    this.rememberPhoto({...preview,uploaded:true});
+    this.rememberPhoto({...preview,manual:true});
   }
   private updateTools(d:Detail){
     const tr=this.tr.bind(this), r=d.recipe;
@@ -248,6 +248,18 @@ class Management extends LitElement {
         <label class="wide">${tr("Opskriftslink fra en aktiv kilde","Recipe link from an enabled source")}
           <input name="url" type="url" maxlength="1000" .value=${this.reference?.url||r.sourceCredit?.url||""}></label>
         <button value="source">${tr("Hent oplysninger fra nettet","Fetch recipe information")}</button>
+      </form>
+      <form @submit=${(event:SubmitEvent)=>{
+        event.preventDefault();
+        const url=String(new FormData(event.currentTarget as HTMLFormElement).get("photoUrl")).trim();
+        void this.run(async()=>{
+          const preview=await this.api<PhotoPreview>("POST","recipes/{id}/image/preview-link",{id:r.id,body:{version:r.version,url}});
+          this.rememberPhoto({...preview,manual:true});
+        });
+      }}>
+        <label>${tr("Direkte billedlink","Direct photo link")}${keyed(r.id,html`<input name="photoUrl" type="url" required
+          maxlength="4096" placeholder="https://…">`)}</label>
+        <button>${tr("Hent billede fra link","Preview photo from link")}</button>
       </form>${this.reference?html`<section><h4><a href=${this.reference.url} target="_blank" rel="noopener">${this.reference.name}</a></h4>
         <ul>${this.reference.ingredients.map(i=>html`<li>${i}</li>`)}</ul><p style="white-space:pre-line">${this.reference.method}</p>
         <button type="button" @click=${()=>{const source=this.reference!;
@@ -258,8 +270,8 @@ class Management extends LitElement {
           this.message=tr("Kildens trin er indsat. Gennemgå opskriften og gem.","Review the steps from the source and save.");}}>${tr("Brug kildens fremgangsmåde","Use the source instructions")}</button></section>`:nothing}</details>
       ${this.photoProposal?html`<figure><img class="photo" src=${"data:image/webp;base64,"+this.photoProposal.thumbnail}
         alt=${tr("Billedforslag til ","Proposed photo for ")+r.name}><figcaption>${this.photoProposal.credit
-          ?photoCredit({imageCredit:this.photoProposal.credit},this.language==="en"):this.photoProposal.uploaded?tr("Dit billede","Your photo"):tr("AI-genereret billede","AI-generated image")}</figcaption>
-        ${!this.photoProposal.uploaded && this.photoProposal.photoKeys?html`<button type="button" @click=${()=>void this.run(async()=>{
+          ?photoCredit({imageCredit:this.photoProposal.credit},this.language==="en"):this.photoProposal.manual?tr("Dit billede","Your photo"):tr("AI-genereret billede","AI-generated image")}</figcaption>
+        ${!this.photoProposal.manual && this.photoProposal.photoKeys?html`<button type="button" @click=${()=>void this.run(async()=>{
           try{await this.suggestPhoto(d);}catch(e){this.retryMessage=e instanceof Error?e.message:String(e);}
         })}>${tr("Prøv igen","Try again")}</button>`:nothing}
         ${this.retryMessage?html`<p role="alert">${this.retryMessage}</p>`:nothing}</figure>

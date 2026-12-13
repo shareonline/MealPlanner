@@ -24,7 +24,9 @@ public sealed class WeekWorkflowTests(ApiFixture api) : IClassFixture<ApiFixture
         Assert.Equal("Published", (string?)plan!["status"]);
         var meals = plan["meals"]!.AsArray();
         Assert.Equal(7, meals.Select(m => (string?)m!["date"]).Distinct().Count());
-        Assert.All(meals, m => Assert.Contains("kylling", ((string)m!["recipe"]!["name"]!).ToLowerInvariant()));
+        // Even a 100% preference should not repeat the few chicken recipes all week.
+        Assert.Equal(7, meals.Select(m => (string?)m!["recipe"]!["id"]).Distinct().Count());
+        Assert.Contains(meals, m => !((string)m!["recipe"]!["name"]!).Contains("kylling", StringComparison.OrdinalIgnoreCase));
         var list = await api.Reader.GetFromJsonAsync<JsonArray>(week + "/ingredients", ct);
         Assert.Contains(list!, i => (string?)i!["name"] == "Kyllingebryst" && (decimal)i["quantity"]! > 0);
         Assert.Equal(HttpStatusCode.Conflict, (await api.Admin.PostAsync(week + "/generate", null, ct)).StatusCode);

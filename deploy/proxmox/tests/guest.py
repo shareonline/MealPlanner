@@ -151,6 +151,10 @@ def exercise_codex():
             assert recipe["name"] == "Bønnegryde fra containertesten" and recipe["steps"] and recipe["ingredients"]
             state = m.local_api("GET", "kitchen/connection", admin)
             assert state["provider"] == "environment" and state["serverTarget"] == "codex" and state["containerOnline"]
+            options = {"model": "gpt-6.2-sol", "effort": "low"}
+            saved = m.local_api("PUT", "kitchen/connection", admin, {
+                "provider": "environment", "model": "", "endpoint": "", "version": state["version"], "codex": options})
+            assert saved["codex"] == options
             assert m.local_api("POST", "kitchen/connection/test", admin) == {"ok": True, "target":"codex", "recipe":recipe}
             assert m.local_api("POST", "recipes/suggest", admin, {"description":"Bønner til aftensmad"}) == recipe
             assert m.local_api("GET", "recipes", admin)["totalCount"] == before
@@ -175,6 +179,7 @@ def exercise_codex():
             time.sleep(32)
             replay = m.local_api("POST", route, admin, payload)
             assert replay["id"] == run_id and replay["status"] == "running" and replay["lastHeartbeat"]
+            assert replay["requestedCodex"] == options
             assert "container_picked_up" in [e["code"] for e in replay["events"]]
             for _ in range(90):
                 report = m.local_api("GET", route, admin)

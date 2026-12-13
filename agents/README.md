@@ -8,6 +8,14 @@ Kør `mealplanner` som root i containeren og vælg **9) Opsæt Codex-agent i con
 
 Åbn **AI-forbindelse** og vælg **Serverens opsætning**. Når Codex er installeret i containeren, viser panelet **Codex i containeren** og dens status. Tryk **Test den gemte forbindelse** for at få en prøveopskrift. Fold rettens navn ud for at se ingredienser og trin. Med **Brug forbindelsen til madplanen** vælges **Gemt AI-forbindelse** som opskriftskilde. Agenten starter sammen med containeren.
 
+### Vælg model og styr forbruget
+
+Åbn **AI-forbindelse → Opsæt eller skift AI-udbyder**. Vælg **Brug serverens AI automatisk**. Når serveren viser Codex, kan du åbne **Avanceret · model og forbrug**. Prøv GPT-6 Luna til enkle retter, GPT-6.2 Sol til almindelige madplaner eller GPT-6.3 Astra til mange samtidige krav. Lav grundighed kan reducere tidsforbrug og tokenforbrug. [Se OpenAIs modeloversigt](https://learn.chatgpt.com/docs/models) og [aktuelle kreditsatser](https://learn.chatgpt.com/docs/pricing#token-rates). Modeladgang og inkluderet forbrug afhænger af din konto.
+
+Tryk på **Gem AI-forbindelse** og derefter **Test den gemte forbindelse**. Valget gælder husstandens Codex-opgaver i containeren, herunder ugeplaner, enkeltretter og opskriftsforslag. Hvis du vælger en bestemt model eller grundighed, skifter den automatiske serverforbindelse ikke til en anden udbyder, hvis Codex går offline. Sæt begge felter til **Automatisk** for at gendanne standardadfærden.
+
+**Fejlsøgning** viser seneste kontakt, valgte modelindstillinger og fejltrin. En online agent kan stadig have udløbet login eller opbrugt kvote. Ved en afvist model kan du prøve **Automatisk** og teste igen. Ved loginfejl kan du køre `mealplanner codex setup`. Ved manglende livstegn skal du tjekke `systemctl status mealplanner-codex --no-pager` i containeren. En opgave uden livstegn i 45 sekunder frigiver køen på den opdaterede agent. Mistede HTTP-svar ved afhentning og aflevering kan gentages uden at generere retten igen.
+
 ## Kør Codex eller Claude på din egen computer
 
 Hent og udpak [mealplanner-agents.zip](https://github.com/shareonline/MealPlanner/releases/latest/download/mealplanner-agents.zip) på computeren, hvor du bruger Codex eller Claude. Behold filerne i mappen `agents` sammen. Du skal bruge Python 3.11 eller nyere og en lokalt installeret, indlogget Codex CLI eller Claude Code CLI. Agenten kontakter din MealPlanner-server over hjemmenettet og modtager opgaver for én eller syv dage. Den bruger CLI’ens eksisterende login.

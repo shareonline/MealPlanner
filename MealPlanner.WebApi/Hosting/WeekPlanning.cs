@@ -89,39 +89,69 @@ public sealed class WeekPlanning(PlannerDbContext db, SettingsService settings, 
 
     public async Task<object> Edit(DateOnly start, WeekEdit input, CancellationToken ct)
     {
+        var requirement = string.IsNullOrWhiteSpace(input.Requirement) ? null : new DinnerRequirement(input.Requirement);
+        if (requirement != null && input.Action != "day")
+            throw PlannerException.Invalid("Faste krav gælder kun for én dag.");
         await new WeekEditing(db, plans).EditAsync(start, input, async (first, count, excluded, token) => {
             var household = await settings.ReadAsync(token);
+            var history = count == 1 ? await db.DinnerHistories.FindAsync([first], token) : null;
+            var prior = history?.RecipeIds ?? [];
+            MealInput[] meals;
             if (input.Source == "library")
             {
                 await SeedLibrary(token);
-                return await generator.SelectMealsAsync(new(first, count, null), household, first, count, token, excluded);
-            }
-            var custom = !string.IsNullOrWhiteSpace(input.Instructions);
-            var prompt = DinnerPrompt.Build(first, household, input.Language, count, input.Instructions);
-            var keywords = input.Instructions;
-            if (custom)
-            {
-                var previous = new List<object>();
-                foreach (var slot in input.Expected.Where(s => s.Type == MealType.Dinner && (count == 7 || s.Date == first)).OrderBy(s => s.Date))
-                {
-                    var dish = await recipes.ReadAsync(slot.Id, slot.Revision, token);
-                    previous.Add(new { slot.Date, dish.Recipe.Name, dish.Recipe.Description, ingredients = dish.Ingredients.Select(i => i.Name) });
-                    if (count == 1) keywords += " " + dish.Recipe.Name;
-                }
-                prompt += "\nCurrently scheduled dinners referenced by the one-time request: " + JsonSerializer.Serialize(previous);
+                meals = await generator.SelectMealsAsync(new(first, count, null), household, first, count, token, excluded, requirement, prior);
             }
             else
             {
-                var ids = excluded.Values.ToArray();
-                var oldNames = await db.RecipeRevisions.Where(r => ids.Contains(r.RecipeId) && r.Number == r.Recipe.LatestNumber)
-                    .Select(r => r.Name).ToListAsync(token);
-                prompt += "\nChoose alternatives to " + JsonSerializer.Serialize(oldNames);
+                meals = await SuggestAlternatives(start, first, count, input, household, requirement, prior, token);
             }
-            var options = await kitchen.Photos(household, count, input.WithPhotos, token, keywords);
-            var (menu, _) = await kitchen.Suggest(prompt, input.Source, count, options, household, token, custom);
-            return await kitchen.StoreDinners(first, menu, household, token, options);
+            // WeekEditing commits the history and replacement together. Never retain prompts.
+            if (count == 1)
+            {
+                if (history == null) db.Add(history = new DinnerHistory { Date = first });
+                history.RecipeIds = new[] { meals[0].RecipeId, excluded.GetValueOrDefault(first) }
+                    .Concat(prior).Where(id => id != Guid.Empty).Distinct().Take(12).ToArray();
+                await db.SaveChangesAsync(token);
+            }
+            return meals;
         }, ct);
         return new { start };
+    }
+
+    private async Task<MealInput[]> SuggestAlternatives(DateOnly start, DateOnly first, int count, WeekEdit input,
+        PlannerSettings household, DinnerRequirement? requirement, Guid[] prior, CancellationToken ct)
+    {
+        var custom = requirement != null || !string.IsNullOrWhiteSpace(input.Instructions);
+        var prompt = DinnerPrompt.Build(first, household, input.Language, count, input.Instructions);
+        var keywords = requirement?.Text ?? input.Instructions;
+        var end = End(start);
+        var scheduled = await db.MealPlans.Where(p => p.Status == PlanStatus.Published).SelectMany(p => p.Meals)
+            .Where(m => m.Date >= start && m.Date <= end && m.MealType == MealType.Dinner).OrderBy(m => m.Date)
+            .Select(m => new { m.Date, m.Revision.Name, m.Revision.Description,
+                ingredients = m.Revision.Ingredients.OrderBy(i => i.Position).Select(i => i.IngredientKey).ToArray() })
+            .ToListAsync(ct);
+        prompt += "\nChoose alternatives to this week's dinners: " + JsonSerializer.Serialize(scheduled.Select(m => new { m.Date, m.Name }));
+        if (count == 1 && prior.Length > 0)
+        {
+            var previous = await db.RecipeRevisions.Where(r => prior.Contains(r.RecipeId) && r.Number == r.Recipe.LatestNumber)
+                .Select(r => new { r.RecipeId, r.Name, ingredients = r.Ingredients.OrderBy(i => i.Position).Take(5).Select(i => i.IngredientKey).ToArray() })
+                .ToDictionaryAsync(r => r.RecipeId, ct);
+            prompt += "\nRecent dinners tried for this date, newest first. Avoid close variants too. Vary cooking style, base and sides unless specifically requested: " +
+                JsonSerializer.Serialize(prior.Where(previous.ContainsKey).Select(id => new { previous[id].Name, previous[id].ingredients }));
+        }
+        if (!string.IsNullOrWhiteSpace(input.Instructions))
+        {
+            var current = scheduled.Where(m => count == 7 || m.Date == first).ToArray();
+            if (count == 1 && requirement == null && current.Length > 0) keywords += " " + current[0].Name;
+            prompt += "\nCurrently scheduled dinners referenced by the one-time request: " + JsonSerializer.Serialize(current);
+        }
+        if (requirement != null)
+            prompt += "\nMandatory dinner requirement. Keep the requested dish in the title and use the actual required ingredients. Never substitute another protein. This overrides preferences and variety, while household exclusions and limits still apply. " +
+                JsonSerializer.Serialize(new { requirement.Text, requirement.MainProtein });
+        var options = await kitchen.Photos(household, count, input.WithPhotos, ct, keywords);
+        var (menu, _) = await kitchen.Suggest(prompt, input.Source, count, options, household, ct, custom, requirement);
+        return await kitchen.StoreDinners(first, menu, household, ct, options);
     }
 
     public async Task<PlanView> FromAgent(DateOnly start, WeekRecipes menu, CancellationToken ct)

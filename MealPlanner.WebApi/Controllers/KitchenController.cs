@@ -56,7 +56,8 @@ public sealed class KitchenController(KitchenConfiguration configuration, Planne
             try { return Ok(new { ok = true, target, recipe = await TestWorker(agent, settings, language, target == "codex", ct) }); }
             catch (PlannerException ex)
             {
-                return Problem(statusCode: ex.Status, title: ex.Message, extensions: new Dictionary<string, object?> { ["target"] = target });
+                var failure = ex.Target is "worker_update" || ex.Target?.StartsWith("cli_", StringComparison.Ordinal) == true ? ex.Target : target;
+                return Problem(statusCode: ex.Status, title: ex.Message, extensions: new Dictionary<string, object?> { ["target"] = failure });
             }
         }
         if (target is null)
@@ -77,7 +78,8 @@ public sealed class KitchenController(KitchenConfiguration configuration, Planne
         try
         {
             var prompt = DinnerPrompt.Build(settings.Today(household), household, language, days: 1);
-            var result = await agent.TryGenerateAsync(prompt, ct, days: 1, containerCodexOnly: containerOnly, waitForWorker: true, activity: trace)
+            var result = await agent.TryGenerateAsync(prompt, ct, days: 1, containerCodexOnly: containerOnly, waitForWorker: true, activity: trace,
+                codex: await configuration.CodexAsync(ct))
                 ?? throw new PlannerException(503, "Agenten er offline. Kontrollér forbindelsen.", "local_agent");
             trace.Step("validate");
             if (result.Recipes is not [RecipeInput recipe] || !TryValidateModel(recipe))

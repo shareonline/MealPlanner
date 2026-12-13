@@ -22,6 +22,7 @@ public sealed class WeekJobRunner(WeekDiagnostics journal, IServiceScopeFactory 
         if (id == Guid.Empty || start.DayNumber > DateOnly.MaxValue.DayNumber - 6 ||
             input.Source is not ("local" or "auto" or "provider") || input.Expected is null ||
             input.Action is not ("generate" or "week" or "day") || input.Action == "generate" && input.Expected.Length != 0 ||
+            input.Action != "day" && !string.IsNullOrWhiteSpace(input.Requirement) ||
             input.Action == "day" && (input.Date is null || input.Date < start || input.Date > start.AddDays(6)))
             throw PlannerException.Invalid("Ugyldig anmodning om AI-planlægning.");
         var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(input)));

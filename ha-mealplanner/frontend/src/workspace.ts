@@ -41,7 +41,7 @@ class MealPlannerWorkspace extends LitElement {
   static properties = {hass:{attribute:false}, entity:{attribute:false}, heading:{attribute:false},
     diagnosticsOpen:{state:true},selectedStart:{state:true}, selectedWeek:{state:true}, pickingWeek:{state:true}, section:{state:true}, busy:{state:true},
     message:{state:true}, error:{state:true}, items:{state:true}, weights:{state:true}, planningAi:{state:true}, aiStatusFailed:{state:true},
-    rights:{state:true}, day:{state:true}, copyChoice:{state:true}, copyDate:{state:true}, provider:{state:true}, connectionDirty:{state:true}};
+    rights:{state:true}, day:{state:true}, dayRequirement:{state:true}, copyChoice:{state:true}, copyDate:{state:true}, provider:{state:true}, connectionDirty:{state:true}};
   hass!: Hass;
   entity!: string;
   heading?: string;
@@ -72,6 +72,8 @@ class MealPlannerWorkspace extends LitElement {
   private rights = {plan:false,edit:false};
   private permissionsFor = "";
   private day?:string;
+  private dayRequirement="";
+  private lastSearch?:{date:string;requirement?:string;instructions?:string};
   private copyChoice?:{meal:Meal;weeks:Week[]};
   private copyDate="";
   private connection?:Connection;
@@ -114,9 +116,20 @@ class MealPlannerWorkspace extends LitElement {
     .renew-note summary {cursor:pointer;padding:7px 0;color:var(--secondary-text-color);font-size:.9rem}
     .renew-note textarea {display:block;width:100%;box-sizing:border-box;resize:vertical;font:inherit;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:10px}
     .ai-summary small {display:block;color:var(--secondary-text-color)}.ai-summary ha-icon {margin-inline-end:6px}
-    .day-renew {width:min(420px,90vw);box-sizing:border-box}.day-renew .renew-options {grid-template-columns:1fr}
+    .day-renew {width:min(420px,94vw);max-height:92dvh;overflow-wrap:anywhere}
+    .day-renew h3 {margin:0}.day-renew .renew-options {grid-template-columns:minmax(0,1fr)}
+    .day-renew header {display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .day-renew header button {width:auto;border-color:transparent;color:var(--accent)}
+    .day-renew .recipe-mark {width:auto;font-size:.85rem;padding:5px 8px}
+    .day-renew .recipe-mark small {display:none}
+    .day-renew .day-move label {min-width:0}
+    .day-rule {display:grid;gap:8px;min-width:0;border-top:1px solid var(--line);margin-top:8px;padding-top:14px}
+    .day-rule label {font-weight:600}.day-rule input {width:100%;min-width:0;font-weight:400}
+    .day-rule small {color:var(--secondary-text-color);line-height:1.4}
+    .day-rule .proteins {display:flex;flex-wrap:wrap;gap:6px}
+    .day-rule .proteins button {width:auto;min-height:36px;font-size:.86rem;border-radius:20px;padding:6px 10px}
+    .day-rule .proteins button[aria-pressed=true] {color:var(--on-accent);background:var(--accent);border-color:transparent}
     .day-renew .day-move {border-top:1px solid var(--line);margin-top:16px;padding-top:12px}
-    .day-renew .day-close {margin-top:12px}
     .tools {display:flex;flex-wrap:wrap;gap:4px}
     .tools button {flex:1 1 auto;padding:6px;border-color:transparent;display:flex;align-items:center;justify-content:center;gap:5px;font-size:.9em}
     ha-icon {--mdc-icon-size:18px}
@@ -144,6 +157,9 @@ class MealPlannerWorkspace extends LitElement {
     .ai-settings fieldset {border:0;padding:0;margin:0;width:100%;min-width:0}
     .ai-settings .detail-form {grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
     .ai-settings .detail-form select {width:100%}
+    .ai-settings .codex-options {grid-column:1/-1;min-width:0;margin:0}
+    .codex-options label,.codex-options small {min-width:0;margin-top:10px}
+    .codex-options small {display:block;line-height:1.45}
     .server-status {display:grid;gap:3px;align-self:center}
     .server-status span,.ai-settings small {color:var(--secondary-text-color)}
     .ai-settings .check-row,.ai-settings label:has(input[type=checkbox]) {display:flex;align-items:center;gap:10px;grid-column:1/-1;min-height:44px}
@@ -233,7 +249,7 @@ class MealPlannerWorkspace extends LitElement {
       this.run++; this.trackingKey="";
       this.testing = undefined; this.testRecipe = undefined; this.generating = false;
       this.selectedStart = undefined; this.selectedWeek = undefined; this.pickingWeek = false;
-      this.day = undefined; this.section = undefined; this.message = ""; this.busy = false;
+      this.day = undefined; this.lastSearch=undefined; this.section = undefined; this.message = ""; this.busy = false;
       this.copyChoice = undefined;this.connection=undefined;this.personalKey="";this.diagnosticsOpen=false;
     }
     if (this.start && !this.hass.user?.is_admin) {
@@ -264,7 +280,10 @@ class MealPlannerWorkspace extends LitElement {
     if (!response.ok) {
       this.needsKey = data.code === "manage_key";
       if (data.code === "codex_offline" && this.connection) this.connection = {...this.connection,containerOnline:false};
-      throw new RequestError(data.code ? label(this.t, data.code) : data.message || this.t.unreachable, response.status, data.code);
+      const code=data.code;
+      const message=code?.startsWith("cli_") || code==="worker_update" ? stageLabel(code,this.hass.language) :
+        code ? label(this.t,code) : data.message || this.t.unreachable;
+      throw new RequestError(message,response.status,code);
     }
     return data as T;
   }
@@ -273,6 +292,7 @@ class MealPlannerWorkspace extends LitElement {
     if (this.busy) return;
     const id = ++this.run;
     this.busy = true; this.error = false; this.needsKey = false; this.message = ""; this.photoFallback = undefined;
+    this.lastSearch=undefined;
     try { await task(id); }
     catch (e) { if (id === this.run) {this.error = true; this.message = e instanceof Error ? e.message : this.t.unreachable;} }
     finally { if (id === this.run) {this.busy = false; this.generating = false;} }
@@ -284,7 +304,7 @@ class MealPlannerWorkspace extends LitElement {
   private selectWeek(start:string) {
     if (this.busy) return;
     this.selectedStart = start===this.week?.start_date ? undefined : start;
-    this.section = undefined; this.day = undefined; this.personalKey = ""; this.message = ""; this.selectedWeek = undefined;
+    this.section = undefined; this.day = undefined; this.lastSearch=undefined; this.personalKey = ""; this.message = ""; this.selectedWeek = undefined;
     this.pickingWeek = false;
     if (this.selectedStart) void this.perform(async id => {
       const week = await this.loadCalendar();
@@ -413,22 +433,24 @@ class MealPlannerWorkspace extends LitElement {
       clear();
       if (report.status==="ok") return;
       if (report.reason==="photos_missing") throw Error(this.t.photo_source,{cause:"photo_source"});
-      const cause=last && (["cli_login","cli_quota","cli_io","cli_exit","cli_rate_limit","invalid_json","delivery","household_limit"].includes(last.code)) ? last : undefined;
+      const cause=last && (["cli_login","cli_quota","cli_io","cli_exit","cli_rate_limit","cli_model","cli_network","agent_lost","worker_update","invalid_json","invalid_recipe","delivery","household_limit"].includes(last.code)) ? last : undefined;
       const reason=stageLabel(cause?.code || report.reason || "unexpected",this.hass.language);
       throw Error(reason+(cause?.count ? " "+cause.count : "")+" · "+job.id.slice(0,8));
     }
   }
-  private editWeek(action:"swap"|"day"|"week", target?:string, source="library", instructions?:string) {
+  private editWeek(action:"swap"|"day"|"week", target?:string, source="library", instructions?:string, requirement?:string) {
     const data = this.selectedStart ? this.selectedWeek : this.week;
     if (!data) return;
     const date = this.day;
     const expected = data.meals.map(slot);
     this.day = undefined; this.section = undefined;
-    this.submitPlan("edit", {action,date,target,expected,source,language:this.hass.language,instructions});
+    this.submitPlan("edit", {action,date,target,expected,source,language:this.hass.language,instructions,requirement});
   }
   private submitPlan(route:"edit"|"generate", body:Record<string,unknown>, resume?:PendingJob) {
     const start=this.start;
     void this.perform(async id => {
+      this.lastSearch=body.action==="day" && typeof body.date==="string" ?
+        {date:body.date,instructions:body.instructions as string|undefined,requirement:body.requirement as string|undefined}:undefined;
       const background=!!resume || (body.source!=="library" && (route==="generate" || body.action==="day" || body.action==="week"));
       try {
         if (background) {
@@ -507,11 +529,38 @@ class MealPlannerWorkspace extends LitElement {
         <button type="button" @click=${()=>{this.copyChoice=undefined;}}>${this.tr("Annuller","Cancel")}</button>
       </form></dialog>`;
   }
-  private async openDay(e: CustomEvent<string>) {
+  private openDay(e: CustomEvent<string>) {return this.showDay(e.detail);}
+  private async showDay(date:string, repeat=false) {
     if (this.busy) return;
-    this.day = e.detail;
+    this.day = date;
+    const search=repeat && this.lastSearch?.date===date ? this.lastSearch : undefined;
+    this.dayRequirement=search?.requirement ?? "";
     await this.updateComplete;
-    this.shadowRoot?.querySelector("dialog")?.showModal();
+    const dialog=this.shadowRoot?.querySelector<HTMLDialogElement>(".day-renew");
+    const note=dialog?.querySelector("textarea");
+    if(note && search?.instructions){
+      note.value=search.instructions;
+      note.closest("details")!.open=true;
+    }
+    dialog?.showModal();
+  }
+  private dayRule(){
+    const tr=this.tr;
+    const meats=[tr("Oksekød","Beef"),tr("Kylling","Chicken"),tr("Svinekød","Pork"),tr("Fisk","Fish")];
+    const join=tr(" med "," with ");
+    const suffix=new RegExp("(^|"+join+")("+meats.join("|")+")$","i");
+    const value=this.dayRequirement.trim(), base=value.replace(suffix,"").replace(/\s+(med|with)$/i,"").trim();
+    const selected=value.match(suffix)?.[2].toLowerCase();
+    const choice=(meat:string)=>selected===meat.toLowerCase() ? base : base ? base+join+meat.toLowerCase() : meat;
+    return html`<div class="day-rule">
+      <label>${tr("Fast krav (valgfrit)","Required dish or ingredient (optional)")}
+        <input name="requirement" maxlength="160" placeholder=${tr("Fx lasagne med oksekød","E.g. lasagna with beef")}
+          .value=${this.dayRequirement} @input=${(e:Event)=>{this.dayRequirement=(e.target as HTMLInputElement).value;}}></label>
+      <div class="proteins">${meats.map(meat=>html`<button type="button" aria-pressed=${String(selected===meat.toLowerCase())}
+        ?disabled=${choice(meat).length>160} @click=${()=>{this.dayRequirement=choice(meat);}}>${meat}</button>`)}</div>
+      <small>${value ? tr("Både AI og biblioteket skal opfylde kravet. Ellers beholder du din plan.","Both AI and the library must meet this requirement or your plan stays unchanged."):
+        tr("Skriv en ret, vælg kød eller lad feltet stå tomt. Vi tager højde for tidligere forslag til dagen.","Name a dish, choose a protein or leave blank. We consider past suggestions for this day.")}</small>
+    </div>`;
   }
   private renewalActions(scope:"day"|"week"){
     const tr=this.tr, day=scope==="day", ai=this.planningAi;
@@ -519,16 +568,17 @@ class MealPlannerWorkspace extends LitElement {
     const renew=(choice:string,event:Event)=>{
       const box=(event.currentTarget as HTMLElement).closest(".renew-options")?.querySelector("textarea");
       const instructions=choice!=="library" ? box?.value.trim() || undefined : undefined;
-      if(day)this.editWeek("day",undefined,choice,instructions);
+      if(day)this.editWeek("day",undefined,choice,instructions,this.dayRequirement.trim() || undefined);
       else if(!this.generate(choice,instructions))return;
       if(box)box.value="";
     };
     return html`<div class="renew-options">
-      <button type="button" class="primary" ?disabled=${this.busy} @click=${(e:Event)=>renew("library",e)}>
+      ${day?this.dayRule():nothing}
+      <button type="button" class=${day && source?"":"primary"} ?disabled=${this.busy} @click=${(e:Event)=>renew("library",e)}>
         <ha-icon aria-hidden="true" icon="mdi:book-open-page-variant-outline"></ha-icon>
         <span><strong>${day?tr("Vælg ret fra biblioteket","Pick dinner from library"):tr("Planlæg fra biblioteket","Plan from library")}</strong>
-        <small>${tr("Standard · gemte opskrifter","Default · saved recipes")}</small></span></button>
-      ${source?html`<button type="button" ?disabled=${this.busy} @click=${(e:Event)=>renew(source,e)}>
+        <small>${day?tr("Brug en gemt opskrift","Use a saved recipe"):tr("Standard · gemte opskrifter","Default · saved recipes")}</small></span></button>
+      ${source?html`<button type="button" class=${day?"primary":""} ?disabled=${this.busy} @click=${(e:Event)=>renew(source,e)}>
         <ha-icon aria-hidden="true" icon="mdi:robot-outline"></ha-icon><span><strong>${day?tr("Find ny ret med AI","Find dinner with AI"):tr("Planlæg ugen med AI","Plan week with AI")}</strong>
         <small>${aiName(ai.target,tr)}</small></span></button>`:!ai?(this.aiStatusFailed?html`
           <button type="button" @click=${()=>this.refreshPlanningAi()}>${tr("Tjek AI-forbindelsen igen","Check AI connection again")}</button>`:
@@ -540,7 +590,7 @@ class MealPlannerWorkspace extends LitElement {
         <summary>${tr("Tilføj ønsker til AI (valgfrit)","Add AI instructions (optional)")}</summary>
         <textarea rows="2" maxlength="2000" ?disabled=${this.busy}
           aria-label=${day?tr("AI-ønsker til denne ret","AI instructions for this dinner"):tr("AI-ønsker til denne uge","AI instructions for this week")}
-          placeholder=${day?tr("Fx samme ret med kylling, tomatsovs og pasta.","For example, keep this dish but use chicken, tomato sauce and pasta."):
+          placeholder=${day?tr("Fx gerne lidt stærkt og med få gryder.","For example, a little spicy and easy to clean up."):
             tr("Fx to fiskeretter og nem aftensmad på fredag.","For example, two fish dinners and an easy meal on Friday.")}></textarea>
       </details>`):nothing}
     </div>`;
@@ -549,16 +599,17 @@ class MealPlannerWorkspace extends LitElement {
     const day = this.day!;
     const name = (d:string)=>prettyDate(d,this.hass.language,{weekday:"long",day:"numeric",month:"short"});
     return html`<dialog class="day-renew" aria-labelledby="selected-day" @close=${()=>{this.day=undefined;}}>
-      <h3 id="selected-day">${name(day)}</h3>
+      <header><h3 id="selected-day">${name(day)}</h3>
+        <button type="button" @click=${()=>{this.day=undefined;}}>${this.t.close}</button></header>
       ${data.meals.some(m=>m.date===day)?data.meals.filter(m=>m.date===day).map(m=>html`<div><p>${m.name}</p>
         ${this.hass.user?.is_admin || this.rights.edit?this.marks.render(m,this.hass.language,b=>this.api("manage",b)):nothing}</div>`):html`<p>${this.t.unplanned}</p>`}
-      <h4 class="renew-title">${this.tr("Vælg aftensmad","Choose dinner")}</h4>${this.renewalActions("day")}
+      ${this.renewalActions("day")}
       ${data.meals.some(m=>m.date===day) ? html`<form class="day-move" @submit=${(e:SubmitEvent)=>{e.preventDefault();this.editWeek("swap",String(new FormData(e.target as HTMLFormElement).get("target")));}}>
         <label>${this.tr("Flyt eller byt med","Move or swap with")}
         <select name="target">${Array.from({length:7},(_,i)=>addDays(this.start,i)).filter(d=>d!==day).map(d=>
           html`<option value=${d}>${name(d)} · ${data.meals.find(m=>m.date===d && m.type==="Dinner")?.name || this.t.unplanned}</option>`)}</select></label>
         <button>${this.tr("Byt dage","Swap days")}</button></form>` : nothing}
-      <button type="button" class="day-close" @click=${()=>{this.day=undefined;}}>${this.t.close}</button></dialog>`;
+    </dialog>`;
   }
   private applyConnectionStatus(connection:Connection){
     if(connection.planningAi){this.aiRequest++;this.planningAi=connection.planningAi;this.aiChecked=Date.now();}
@@ -642,6 +693,8 @@ class MealPlannerWorkspace extends LitElement {
     return this.busy || this.message ? html`<p role=${this.error ? "alert" : "status"}>
       ${this.busy ? (this.testing ? this.tr("Venter på svar fra forbindelsen…","Waiting for the connection to respond…") : this.generating ? this.message || this.t.planning : this.t.working) : this.message}
       ${this.error && this.needsKey ? html`<a href="/config/integrations/integration/mealplanner">${this.t.integration}</a>` : nothing}</p>
+      ${!this.busy && this.lastSearch ? html`<button @click=${()=>this.showDay(this.lastSearch!.date,true)}>
+        ${this.error?this.tr("Tilpas og prøv igen","Adjust and retry"):this.tr("Find en anden ret","Find another dinner")} · ${prettyDate(this.lastSearch.date,this.hass.language,{weekday:"long"})}</button>`:nothing}
       ${this.error && this.photoFallback ? html`<div class="actions">
         <button @click=${()=>this.photoFallback?.(true)}>${this.tr("Brug biblioteket uden AI","Use library without AI")}</button>
         <button @click=${()=>this.photoFallback?.(false)}>${this.tr("Fortsæt med AI uden billeder","Continue with AI without photos")}</button></div>`:nothing}` : nothing;

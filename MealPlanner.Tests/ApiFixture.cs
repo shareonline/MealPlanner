@@ -27,6 +27,7 @@ public sealed class ApiFixture : IAsyncLifetime
     public HttpClient Reader { get; private set; } = null!;
     public HttpClient Anonymous { get; private set; } = null!;
     internal PhotoCatalogueFixture Sources { get; } = new();
+    internal AsyncServiceScope CreateScope() => factory!.Services.CreateAsyncScope();
     public MealPlanner.WebApi.Hosting.LocalKitchenAgent Agent => factory!.Services.GetRequiredService<MealPlanner.WebApi.Hosting.LocalKitchenAgent>();
 
     public async ValueTask InitializeAsync()

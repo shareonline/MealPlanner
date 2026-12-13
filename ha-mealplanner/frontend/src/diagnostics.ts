@@ -4,6 +4,7 @@ import {version} from "../../../custom_components/mealplanner/manifest.json";
 
 interface TimelineEvent {at:string; code:string; count?:number|null}
 export interface Run {id:string; week:string; action:string; source:string; photos:boolean; started:string; status:string;
+  requestedCodex?:{model?:string|null;effort?:string|null};
   events:TimelineEvent[]; lastHeartbeat?:string; finished?:string; reason?:string; httpStatus?:number}
 interface Report {apiVersion:string; now:string; started:string; runs:Run[];
   agent:{containerRelease?:string;online:boolean;containerOnline:boolean;busy:boolean;pickedUp:boolean;lastContainerSeen?:string}}
@@ -19,6 +20,10 @@ const labels:Record<string,[string,string]> = {
   candidates_checked:["Kandidater undersøgt hos kilden","Candidates checked at this source"],candidates_total:["Brugbare kandidater i alt","Usable candidates so far"],
   cli_quota:["CLI meldte opbrugt kvote","CLI reported exhausted quota"],cli_login:["CLI afviste login","CLI reported an authentication error"],
   cli_rate_limit:["Udbyderen begrænsede antallet af kald","Provider rate limit reached"],
+  cli_model:["Codex afviste modellen eller den valgte grundighed. Prøv Automatisk under AI-forbindelse.","Codex rejected the model or effort. Try Automatic under AI connection."],
+  cli_network:["Codex mistede forbindelsen til udbyderen. Prøv igen om lidt.","Codex lost its connection to the provider. Try again shortly."],
+  agent_lost:["Agenten stoppede med at sende livstegn. Tjek tjenesten mealplanner-codex.","The worker stopped sending heartbeats. Check the mealplanner-codex service."],
+  worker_update:["Opdatér containeragenten for at bruge modelvalg.","Update the container worker to enable model selection."],
   wait_container:["Venter på containerens Codex","Waiting for container Codex"],wait_local:["Venter på en lokal agent","Waiting for a local agent"],
   container_picked_up:["Codex i containeren hentede opgaven","Container Codex picked up the job"],local_picked_up:["En lokal agent hentede opgaven","Local agent picked up the job"],
   reply:["Agenten afleverede et svar","Agent returned a result"],provider:["Kontakter den gemte AI-udbyder","Contacting the saved provider"],
@@ -32,6 +37,8 @@ const labels:Record<string,[string,string]> = {
   cli_io:["Agenten kunne ikke læse eller skrive resultatet","Worker could not read or write the result"],invalid_json:["CLI-svaret havde forkert format","CLI returned an invalid result"],
   delivery:["API’et afviste agentens aflevering","API rejected the worker’s result"],conflict:["Konflikt med den gemte plan eller en opskrift","Conflict with a saved plan or recipe"],
   household_exclusions:["Ingen passende ret fundet med husstandens fravalg","No suitable recipe matched the household exclusions"],
+  requirement_retry:["Retten opfyldte ikke dine krav. Prøver igen…","Dinner did not meet your requirements. Retrying…"],
+  dinner_requirement:["Ingen ny ret opfyldte dine krav. Dagen er uændret.","No new dinner met your requirements. The day is unchanged."],
   invalid_recipe:["En opskrift opfyldte ikke kravene","A recipe failed validation"],invalid_reply:["Ufuldstændigt svar fra modellen","Incomplete model response"],
   provider_unavailable:["Udbyderen svarede ikke som forventet","Provider unavailable"],unexpected:["Intern API-fejl","Internal API error"],
   provider_config:["Udfyld model og forbindelse under AI-forbindelse","Set up the model and provider under AI connection"],
@@ -118,6 +125,8 @@ class MealDiagnostics extends LitElement {
         ${r?html`<select aria-label=${this.tr("Vælg opgave","Select job")} @change=${(e:Event)=>this.selected=(e.target as HTMLSelectElement).value}>
         ${d.runs.map(x=>html`<option value=${x.id} ?selected=${x.id===r.id}>${this.stamp(x.started)} · ${this.label(x.action)} · ${this.label(x.status)}</option>`)}</select>
         <p><strong>${this.label(r.status)}</strong> · ${r.week} · ${this.label(r.source==="provider"?"provider_source":r.source)} · ${r.photos?this.tr("Med billeder","With photos"):this.tr("Uden billeder","Without photos")} · ${this.elapsed(r.started,r.finished||d.now)}</p>
+        ${r.requestedCodex?html`<p>${this.tr("Valgt Codex-model","Requested Codex model")} · ${r.requestedCodex.model||this.tr("Automatisk","Automatic")}
+          · ${this.tr("Grundighed","Reasoning effort")} · ${r.requestedCodex.effort||this.tr("Automatisk","Automatic")}</p>`:nothing}
         <ol>${r.events.map(e=>html`<li><time>+${this.elapsed(r.started,e.at)}</time> ${this.label(e.code)} ${e.count??""}</li>`)}</ol>
         ${r.lastHeartbeat?html`<p>${this.tr("Seneste livstegn for opgaven","Last job heartbeat")} · ${this.stamp(r.lastHeartbeat)}</p>`:nothing}
         ${r.reason?html`<p class="failure"><strong>${this.label(r.reason)}</strong> ${r.httpStatus?"(HTTP "+r.httpStatus+")":""}<br>${this.advice(r)}</p>`:nothing}`:

@@ -134,7 +134,7 @@ public sealed class RecipeService(PlannerDbContext db, TimeProvider clock)
         }));
         revision.Steps.AddRange(input.Steps.Select((s, index) => new RecipeStep { Position = index + 1, Instruction = s.Trim() }));
         db.Add(revision);
-        if (photo is not null) await RecipeImageService.SetPhotoAsync(db, recipe.Id, photo, ct);
+        if (photo is not null) await RecipeImageService.SetPhotoAsync(db, recipe, photo, ct);
         await db.SaveChangesAsync(ct);
         var result = await ReadAsync(recipe.Id, revision.Number, ct);
         if (tx is not null) await tx.CommitAsync(ct);

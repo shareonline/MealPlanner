@@ -534,6 +534,7 @@ test("offline setup and planner-only AI choices use the available connection",as
           if(path.includes("/planning-ai"))return Response.json({source:"local",target:"worker",canSelectRecipes:false});
           if(path.includes("/job-start")){
             window.dayJob=JSON.parse(opts.body);
+            if(window.dayJob.requirement==="lasagne")return Response.json({id:new URL(path,location.href).searchParams.get("id"),status:"failed",reason:"dinner_requirement",events:[]});
             return Response.json({id:new URL(path,location.href).searchParams.get("id"),status:"ok",events:[]});
           }
           return window.home.fetchWithAuth(path,opts);
@@ -554,10 +555,67 @@ test("offline setup and planner-only AI choices use the available connection",as
     await page.getByRole("button",{name:/Vis opskrift/}).click();
     await page.getByRole("button",{name:"Vælg en anden aftensmad"}).click();
     const dialog=page.getByRole("dialog");
+    const rule=dialog.getByLabel("Fast krav (valgfrit)");
+    await rule.fill("lasagne");
+    await dialog.getByRole("button",{name:"Kylling",exact:true}).click();
+    await dialog.getByRole("button",{name:"Oksekød",exact:true}).click();
+    assert.equal(await rule.inputValue(),"lasagne med oksekød");
+    assert.equal(await dialog.getByRole("button",{name:"Oksekød",exact:true}).getAttribute("aria-pressed"),"true");
+    assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth));
     await dialog.getByRole("button",{name:/Find ny ret med AI.*Tilsluttet agent/}).click();
     await page.waitForFunction(()=>window.dayJob?.action==="day");
     assert.equal(await page.evaluate(()=>window.dayJob.source),"local");
     assert.equal(await page.evaluate(()=>window.dayJob.date),"2026-12-05");
+    assert.equal(await page.evaluate(()=>window.dayJob.requirement),"lasagne med oksekød");
+    await page.getByRole("button",{name:/Find en anden ret · lørdag/i}).click();
+    assert.equal(await rule.inputValue(),"lasagne med oksekød");
+    await dialog.getByRole("button",{name:"Oksekød",exact:true}).click();
+    assert.equal(await rule.inputValue(),"lasagne");
+    await dialog.getByRole("button",{name:/Find ny ret med AI/}).click();
+    await page.getByRole("alert").filter({hasText:"Dagen er uændret"}).waitFor();
+    await page.getByRole("button",{name:/Tilpas og prøv igen/}).click();
+    assert.equal(await rule.inputValue(),"lasagne");
+  }finally{await page.close();}
+});
+
+test("Codex settings save model and effort, diagnose rejected models and reset to automatic",async()=>{
+  const page=await setup(360);
+  try{
+    await page.evaluate(()=>{
+      const panel=document.createElement(window.panelName);
+      document.querySelector("mealplanner-week-card").replaceWith(panel);
+      const planningAi={source:"provider",target:"codex",canSelectRecipes:true};
+      const connection={provider:"environment",serverTarget:"codex",containerOnline:true,version:"v1",planningAi,
+        codex:{model:null,effort:null},scheduledAi:true};
+      panel.hass={...window.home,user:{id:"admin",is_admin:true},fetchWithAuth:async(path,opts)=>{
+        if(path.includes("/planning-ai"))return Response.json(planningAi);
+        if(path.includes("/connection-test"))return Response.json({code:"cli_model"},{status:502});
+        if(path.includes("/connection")){
+          if(opts?.body)Object.assign(connection,window.saved=JSON.parse(opts.body));
+          return Response.json(connection);
+        }
+        return window.home.fetchWithAuth(path,opts);
+      }};
+    });
+    await page.getByRole("button",{name:"AI-forbindelse",exact:true}).click();
+    await page.getByText("Opsæt eller skift AI-udbyder").click();
+    await page.getByText("Avanceret · model og forbrug").click();
+    const model=page.getByLabel("Codex-model"),effort=page.getByLabel("Grundighed");
+    const save=page.getByRole("button",{name:"Gem AI-forbindelse"});
+    await model.selectOption("gpt-6.3-astra");
+    await effort.selectOption("low");
+    await save.click();
+    await page.getByText("Indstillingerne er gemt.").waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.saved.codex),{model:"gpt-6.3-astra",effort:"low"});
+    assert.equal(await page.evaluate(()=>window.saved.scheduledAi),true);
+    await page.getByRole("button",{name:"Test den gemte forbindelse"}).click();
+    await page.getByRole("alert").filter({hasText:"Codex afviste modellen"}).waitFor();
+    await model.selectOption("");
+    await effort.selectOption("");
+    await save.click();
+    await page.getByText("Indstillingerne er gemt.").waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.saved.codex),{model:null,effort:null});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }finally{await page.close();}
 });
 
@@ -625,6 +683,7 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
     await dialog.getByRole("button",{name:"Byt dage"}).click();
     await page.getByText("Ugeplanen er opdateret.").waitFor();
     await page.getByRole("button",{name:/Redigér søndag/i}).click();
+    await dialog.getByLabel("Fast krav (valgfrit)").fill("lasagne med oksekød");
     await dialog.getByRole("button",{name:/Vælg ret fra biblioteket/}).click();
     await page.getByText("Ugeplanen er opdateret.").waitFor();
     await page.getByRole("button",{name:/Planlæg fra biblioteket/}).click();
@@ -639,7 +698,10 @@ test("Danish workspace configures AI, swaps dates and regenerates just the selec
     assert.equal(edits[2].expected.length,2);
     assert.equal(edits[2].language,"da");
     assert.equal(edits[1].source,"library");
+    assert.equal(edits[1].requirement,"lasagne med oksekød");
+    assert.equal(edits[2].requirement,undefined);
     await page.getByRole("button",{name:/Redigér søndag/i}).click();
+    assert.equal(await dialog.getByLabel("Fast krav (valgfrit)").inputValue(),"");
     await dialog.getByText("Tilføj ønsker til AI (valgfrit)",{exact:true}).click();
     await dialog.getByLabel("AI-ønsker til denne ret").fill("Samme ret med kylling");
     await dialog.getByRole("button",{name:/Find ny ret med AI.*Lokal AI-server/}).click();
@@ -728,7 +790,7 @@ test("household settings, member roles and recipe creation use the management AP
       const illustrated={recipe:{id:"found",version:"v1",name:"Bønnegryde",description:"",baseServings:2,preparationMinutes:10,
         cookingMinutes:15,difficulty:"Easy",nutritionPerServing:{calories:500},tags:[],seasonMonths:[],favorite:false,isStandard:false,
           imageUrl:"/api/recipes/found/image",sourceSlug:"mbf_bean-stew",imageCredit:{name:"Food Hero",url:"https://foodhero.org/recipes/bean-stew"},
-          sourceCredit:{name:"Make Better Food · Kevin Conroy",url:"https://www.makebetterfood.com/recipes/bean-stew/",license:"CC BY-NC-SA 3.0",licenseUrl:"https://creativecommons.org/licenses/by-nc-sa/3.0/"}},ingredients:[],steps:[]};
+          sourceCredit:{name:"Make Better Food · Kevin Conroy",url:"https://www.makebetterfood.com/recipes/bean-stew/",license:"CC BY-NC-SA 3.0",licenseUrl:"https://creativecommons.org/licenses/by-nc-sa/3.0/"}},ingredients:[{name:"Bønner",quantity:200,unit:"Gram"}],steps:["Kog bønnerne."]};
       window.writes=[];
       panel.hass={...window.home,user:{is_admin:true},fetchWithAuth:async(path,opts)=>{
         const action=new URL(path,location.href).pathname.split("/").pop();
@@ -741,6 +803,9 @@ test("household settings, member roles and recipe creation use the management AP
         if(action==="manage" && body.resource==="recipes/discover")return Response.json(illustrated);
         if(action==="manage" && body.resource==="recipes/{id}/image/suggest")return Response.json({token:"other",photoKeys:["other"],credit:null,
           thumbnail:"UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAwAAUAmJYwCdAIigAD+8U2tcXNkRRYYTA7AAAA="});
+        if(action==="manage" && body.resource==="recipes/{id}/image/preview-link")return Response.json({token:"linked-photo",photoKeys:["linked"],
+          credit:{name:"mummum.dk",url:body.body.url},thumbnail:"UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAwAAUAmJYwCdAIigAD+8U2tcXNkRRYYTA7AAAA="});
+        if(action==="manage" && body.resource==="recipes/{id}" && body.method==="PUT")return Response.json(illustrated);
         if(action==="manage" && body.resource==="recipes/{id}" && body.method==="GET")return Response.json(illustrated);
         if(action==="manage" && body.resource==="recipes/{id}/image")return Response.json({thumbnail:"UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAwAAUAmJYwCdAIigAD+8U2tcXNkRRYYTA7AAAA="});
         if(action==="manage" && body.resource==="recipes/{id}/feedback"){
@@ -756,6 +821,10 @@ test("household settings, member roles and recipe creation use the management AP
     await page.getByLabel("Ny opskriftskilde").fill("https://madblog.dk/");
     await page.getByRole("button",{name:"Tilføj kilde"}).click();
     await page.getByRole("button",{name:"Flyt op · madblog.dk"}).click();
+    for (const url of ["https://www.arla.dk/opskrifter", "https://gourministeriet.dk/"]) {
+      await page.getByLabel("Ny opskriftskilde").fill(url);
+      await page.getByRole("button",{name:"Tilføj kilde"}).click();
+    }
     await page.getByLabel("Food Hero",{exact:true}).uncheck();
     assert.equal(await page.getByRole("button",{name:"Fjern · mummum.dk"}).count(),0);
     await page.locator("textarea[name=preferences]").fill("Simple hverdagsretter");
@@ -768,7 +837,7 @@ test("household settings, member roles and recipe creation use the management AP
     await page.getByRole("button",{name:"Gem husstand"}).click();
     await page.getByText("Indstillingerne er gemt.").waitFor();
     const savedHousehold=await page.evaluate(()=>window.writes.find(w=>w.action==="household").body);
-    assert.deepEqual(savedHousehold.recipeSources,["mummum.dk","foodhero.org","madblog.dk","makebetterfood.com"]);
+    assert.deepEqual(savedHousehold.recipeSources,["mummum.dk","foodhero.org","madblog.dk","makebetterfood.com","arla.dk","gourministeriet.dk"]);
     assert.deepEqual(savedHousehold.disabledRecipeSources,["foodhero.org"]);
     assert.equal(savedHousehold.preferences,"Simple hverdagsretter");
     await page.getByRole("button",{name:"Brugeradgang",exact:true}).click();
@@ -794,6 +863,15 @@ test("household settings, member roles and recipe creation use the management AP
     await page.getByText("Opdatér fra nettet eller AI",{exact:true}).click();
     await page.getByRole("button",{name:"Find et andet foto"}).click();
     await page.getByRole("button",{name:"Prøv igen",exact:true}).waitFor();
+    const photoUrl="https://mummum.dk/wp-content/uploads/2019/04/chili-con-carne-img.jpg-5-1536x1536.jpg.webp";
+    await page.getByLabel("Direkte billedlink").fill(photoUrl);
+    await page.getByRole("button",{name:"Hent billede fra link"}).click();
+    await page.getByRole("link",{name:"Foto fra mummum.dk"}).waitFor();
+    assert.equal(await page.getByRole("link",{name:"Foto fra mummum.dk"}).getAttribute("href"),photoUrl);
+    assert.equal(await page.getByRole("button",{name:"Prøv igen",exact:true}).count(),0);
+    assert.equal(await page.evaluate(()=>window.writes.some(w=>w.body.params?.photoToken)),false);
+    await page.getByRole("button",{name:"Gem forslag på retten"}).click();
+    await page.waitForFunction(()=>window.writes.some(w=>w.body.method==="PUT" && w.body.params?.photoToken==="linked-photo"));
     assert.equal(await page.getByRole("button",{name:"Standardret",exact:true}).getAttribute("aria-pressed"),"false");
     await page.getByRole("button",{name:"Favorit",exact:true}).click();
     await page.getByText("Dine valg er gemt.").waitFor();

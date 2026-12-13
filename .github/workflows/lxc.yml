@@ -21,6 +21,7 @@ jobs:
           bash -n deploy/proxmox/create-lxc.sh
           shellcheck deploy/proxmox/{create-lxc,package}.sh
           python3 -W error -m py_compile deploy/proxmox/mealplanner-admin.py
+          python3 -m unittest discover -s agents
           sudo bash deploy/proxmox/tests/host.sh
       - run: bash deploy/proxmox/package.sh "$RUNNER_TEMP/mealplanner-release"
       - name: Exercise install, keys, databases and upgrades with Debian systemd

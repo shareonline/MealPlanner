@@ -18,6 +18,7 @@ export function aiName(target:PlanningAi["target"],tr:Translate){
 }
 export interface Connection {
   planningAi?:PlanningAi;
+  codex?:{model:string|null;effort:string|null};
   provider:string; version:string; model:string; imageModel:string; scheduledAi:boolean; endpoint:string; hasKey:boolean; serverTarget?:string; containerOnline:boolean; containerBusy?:boolean; workerOnline:boolean
 }
 export interface Member {id:string; name:string; role?:string; hasToken?:boolean}
@@ -45,6 +46,8 @@ interface ConnectionActions {
 export function aiForm(c:Connection, provider:string, tr:Translate, actions:ConnectionActions) {
   const same = c.provider === provider;
   const server = provider === "environment";
+  const codex=server && c.serverTarget==="codex" ? c.codex : undefined;
+  const efforts=[["",tr("Automatisk","Automatic")],["low",tr("Lav","Low")],["medium",tr("Mellem","Medium")],["high",tr("Høj","High")]];
   return html`<section class="ai-settings"><h3>${tr("AI-forbindelse","AI connection")}</h3>
     ${c.planningAi?html`<p class="ai-summary"><ha-icon icon="mdi:robot-outline" aria-hidden="true"></ha-icon>
       <strong>${aiName(c.planningAi.target,tr)}</strong><small>${c.planningAi.source?
@@ -54,6 +57,7 @@ export function aiForm(c:Connection, provider:string, tr:Translate, actions:Conn
     <form @input=${actions.edit} @change=${actions.edit} @submit=${(e:SubmitEvent) => {
       const fields = formValues(e);
       actions.save({version:c.version, provider, model:fields.model || "", endpoint:fields.endpoint || "",
+        codex:codex?{model:fields.codexModel||null,effort:fields.codexEffort||null}:undefined,
         apiKey:fields.key || null, clearKey:fields.clear === "on",imageModel:fields.imageModel || "",scheduledAi:fields.scheduledAi==="on"});
     }}>
     <fieldset class="detail-form" ?disabled=${actions.busy}>
@@ -62,7 +66,7 @@ export function aiForm(c:Connection, provider:string, tr:Translate, actions:Conn
         ["local",tr("Lokal AI-server (OpenAI-kompatibel)","Local AI server (OpenAI compatible)")]].map(([v,n])=>
         html`<option value=${v} ?selected=${provider===v}>${n}</option>`)}</select></label>
     ${server ? html`<div class="server-status">${c.serverTarget === "codex" ? html`<strong>${tr("Codex i containeren","Codex in the container")}</strong>
-        <span>${c.containerOnline && c.containerBusy ? tr("Tilsluttet · arbejder på en opgave","Connected · working on a request") : c.containerOnline ? tr("Tilsluttet · bruger dit Codex-login","Connected · using your Codex login") : tr("Offline · tjek tjenesten mealplanner-codex i containeren","Offline · check the mealplanner-codex service in the container")}</span>` :
+        <span>${c.containerOnline && c.containerBusy ? tr("Tilsluttet · arbejder på en opgave","Connected · working on a request") : c.containerOnline ? tr("Agenten er online. Test forbindelsen for at kontrollere login og model.","Worker online. Test the connection to check the login and model.") : tr("Offline · tjek tjenesten mealplanner-codex i containeren","Offline · check the mealplanner-codex service in the container")}</span>` :
         c.serverTarget === "none" ? html`<span>${tr("Forbind Codex ved at køre","Connect Codex by running")} <code>mealplanner codex setup</code> ${tr("i containeren, eller vælg en udbyder ovenfor.","in the container, or choose a provider above.")}</span>` :
         c.serverTarget ? html`<strong>${c.serverTarget === "anthropic" ? "Anthropic (Claude)" : "OpenAI"}</strong><span>${tr("Bruger serverens model og API-nøgle.","Using the server’s model and API key.")}</span>` :
         tr("Opdatér containeren med mealplanner update for at se serverens forbindelse.","Run mealplanner update in the container to see its connection.")}</div>` : html`
@@ -74,6 +78,26 @@ export function aiForm(c:Connection, provider:string, tr:Translate, actions:Conn
         placeholder=${same && c.hasKey ? tr("Gemt · lad feltet stå tomt for at beholde nøglen","Saved · leave blank to keep the key") : ""}
         ?required=${provider !== "local" && !(same && c.hasKey)}></label>
       ${provider==="local" && same && c.hasKey ? html`<label><input type="checkbox" name="clear">${tr("Fjern gemt nøgle","Remove saved key")}</label>` : nothing}`}
+    ${codex?html`<details class="codex-options">
+      <summary>${tr("Avanceret · model og forbrug","Advanced · model and usage")}</summary>
+      <label>${tr("Codex-model","Codex model")}<select name="codexModel">
+        ${[["",tr("Automatisk · Codex vælger","Automatic · Codex default")],
+          ["gpt-6-luna",tr("GPT-6 Luna · lavt forbrug","GPT-6 Luna · economical")],
+          ["gpt-6.2-sol",tr("GPT-6.2 Sol · balanceret","GPT-6.2 Sol · balanced")],
+          ["gpt-6.3-astra",tr("GPT-6.3 Astra · komplekse opgaver","GPT-6.3 Astra · complex tasks")]].map(([id,label])=>
+            html`<option value=${id} ?selected=${id===(codex.model??"")}>${label}</option>`)}
+      </select></label>
+      <label>${tr("Grundighed","Reasoning effort")}<select name="codexEffort">
+        ${efforts.map(([id,label])=>html`<option value=${id} ?selected=${id===(codex.effort??"")}>${label}</option>`)}
+      </select></label>
+      <small>${tr("Lav grundighed kan spare tid og forbrug. Gem og test, om din konto har adgang til modellen.",
+        "Low effort can save time and usage. Save and test whether your account has access to the model.")}</small>
+      <small>${tr("Regneeksempel med 10.000 inputtokens uden cache og 2.000 outputtokens ved standardhastighed. Luna bruger 0,05 kredit, Sol 1 og Astra 4. Din kvote afhænger af abonnementet.",
+        "Example with 10,000 uncached input tokens and 2,000 output tokens at standard speed. Luna uses 0.05 credits, Sol 1 and Astra 4. Included usage depends on your plan.")}
+        <a href="https://learn.chatgpt.com/docs/pricing#token-rates" target="_blank" rel="noopener">${tr("Satser pr. 13. dec. 2026","Rates as of Dec 13, 2026")}</a></small>
+      <small>${tr("Et fast valg holder opgaverne hos Codex ved forbindelsesfejl. Vælg Automatisk i begge felter for at tillade serverens øvrige udbydere.",
+        "Choosing a model or effort keeps requests on Codex if it disconnects. Set both to Automatic to allow other server providers.")}</small>
+    </details>`:nothing}
     <label class="check-row"><input type="checkbox" name="scheduledAi" .checked=${c.scheduledAi}><span>${tr("Lad AI vælge retter ved automatisk planlægning","Let AI choose dishes for scheduled plans")}<small>${tr("Tidsplanen kan slås til under Husstand.","Enable the schedule under Household.")}</small></span></label>
     <button class="primary" ?disabled=${!actions.dirty}>${tr("Gem AI-forbindelse","Save AI connection")}</button>
     ${actions.dirty ? html`<small>${tr("Gem ændringerne for at teste dem.","Save your changes to test them.")}</small>` : nothing}</fieldset></form></details>

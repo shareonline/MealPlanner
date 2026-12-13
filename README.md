@@ -43,6 +43,12 @@ Vælg **Redigér opskrift** på retten, og åbn **Opdatér fra nettet eller AI**
 
 Åbn måltidet og vælg **Redigér opskrift**. Du redigerer den nyeste biblioteksversion og kan gemme den på den valgte dag. Under **Opdatér fra nettet eller AI** kan du se kildens ingredienser, bruge kildens fremgangsmåde eller få et redigerbart forslag fra husstandens AI. For retter uden en registreret kilde kan du indsætte et opskriftslink fra en af husstandens aktive kilder. **Fjern fra denne dag** frigør pladsen i kalenderen. En opskrift kan slettes fra biblioteket, når den ikke længere bruges i en plan.
 
+### Find en anden ret til en dag
+
+Åbn dagen og skriv fx **lasagne med oksekød** under **Fast krav**. Du kan også skrive **lasagne** og trykke på **Oksekød**. Vælg derefter biblioteket eller AI. Kravet gælder kun for den valgte dag. Retten skal passe til navnet, og ingredienslisten skal indeholde det ønskede kød. Hvis det ikke lykkes, beholder du din plan. Brug **Tilføj ønsker til AI** til blødere ønsker, fx en mild smag.
+
+Tryk på **Find en anden ret** efter en udskiftning for at genbruge eller ændre kravene. Husstanden deler en historik på op til 12 opskrifter pr. dato. Biblioteket prioriterer uprøvede retter, og AI får navn og op til fem ingredienser fra hver tidligere ret med i næste søgning. Historikken gemmer kun opskrifts-id’er. Procentfordelingen for kød og fisk er vejledende, også ved 0 %.
+
 ### Fravalg i madforslag
 
 Under **Husstand → Fravalg** kan du skrive ét navn pr. linje og vælge **Gem husstand**. **Undgå ingredienser** og **Undgå opskrifter** filtrerer fremtidige forslag fra biblioteket og AI. Under **Brug ingredienser sjældnere** kan du angive ingredienser, som stadig gerne må indgå, når udvalget er lille. I biblioteket kan du åbne en opskrift og vælge **Fravælg denne ret i forslag**. Fjern navnet fra listen og gem for at tillade retten igen.

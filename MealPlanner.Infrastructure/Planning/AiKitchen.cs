@@ -28,7 +28,7 @@ public sealed class AiKitchen(HttpClient http, AiOptions options, HttpClient? cl
         var menu = days.Select(d => new { d.Date, choices = d.Recipes.Select(r => new { r.Id, r.Name, r.Tags, r.Favorite, r.Rating, r.IsStandard,
             lessOften = d.LessOftenRecipeIds?.Contains(r.Id) == true }) });
         var result = await ChatAsync<Selection>(
-            "Choose one recipe ID from each day's choices, in order. Prefer variety and honor household preferences. Choose recipes marked lessOften sparingly when alternatives exist. Rotate standard dishes more frequently among otherwise suitable choices. Choices are ranked by household preferences. Return JSON with an ids array.",
+            "Choose one recipe ID from each day's choices, in order. Prefer variety and honor household preferences. Protein percentages are long-term preferences only, even 0% is allowed. Choose recipes marked lessOften sparingly when alternatives exist. Rotate standard dishes more frequently among otherwise suitable choices. Choices are ranked by household preferences. Return JSON with an ids array.",
             new { settings.Preferences, settings.PreferredIngredients, settings.RyeBreadDays, proteinPercentages = ProteinMix.Groups.Zip(settings.ProteinWeights, (group, percent) => new { group, percent }), menu }, ct);
         if (result.Ids is null || result.Ids.Length != days.Count || days.Where((d, i) => d.Recipes.All(r => r.Id != result.Ids[i])).Any())
             throw InvalidResponse();

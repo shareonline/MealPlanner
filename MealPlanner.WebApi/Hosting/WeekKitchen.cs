@@ -21,25 +21,26 @@ public sealed class WeekKitchen(PhotoRecipeCatalog catalog, RecipeService recipe
         return options;
     }
 
-    public async Task<(WeekRecipes, string)> Suggest(string prompt, string source, int days, List<PhotoRecipe>? options, PlannerSettings household, CancellationToken ct, bool allowOriginal = false)
+    public async Task<(WeekRecipes, string)> Suggest(string prompt, string source, int days, List<PhotoRecipe>? options, PlannerSettings household, CancellationToken ct, bool allowOriginal = false, DinnerRequirement? requirement = null)
     {
         if (source is not ("local" or "auto" or "provider" or "container")) throw PlannerException.Invalid("Ukendt opskriftskilde.");
         prompt += await recipes.ExclusionPromptAsync(ct);
         if (options != null) prompt += PhotoRecipeCatalog.Instructions(options, allowOriginal);
         var filter = new SuggestionFilter(household);
+        var codex = await configuration.CodexAsync(ct);
         for (var attempt = 0; ; attempt++)
         {
             WeekRecipes? menu = null;
             var origin = "Local agent";
             if (source is "auto" or "local")
-                menu = await agent.TryGenerateAsync(prompt, ct, days, waitForWorker: source == "local", activity: activity);
+                menu = await agent.TryGenerateAsync(prompt, ct, days, waitForWorker: source == "local", activity: activity, codex: codex);
             if (menu is null)
             {
                 if (source == "local")
                     throw new PlannerException(503, "Ingen lokal agent hentede opgaven. Kontrollér agentens status.", "local_agent");
                 if (source == "container" || await configuration.SavedTargetAsync(ct) == "codex")
                 {
-                    menu = await agent.TryGenerateAsync(prompt, ct, days, containerCodexOnly: true, waitForWorker: true, activity: activity)
+                    menu = await agent.TryGenerateAsync(prompt, ct, days, containerCodexOnly: true, waitForWorker: true, activity: activity, codex: codex)
                         ?? throw new PlannerException(503, "Containerens Codex-agent hentede ikke opgaven. Kør systemctl status mealplanner-codex --no-pager i containeren.", "local_agent");
                 }
                 else
@@ -61,9 +62,16 @@ public sealed class WeekKitchen(PhotoRecipeCatalog catalog, RecipeService recipe
                 throw new PlannerException(502, "AI-svaret mangler oplysninger om tilpasninger fra originalopskriften.");
             try
             {
+                requirement?.Check(menu.Recipes[0]);
                 foreach (var recipe in menu.Recipes) filter.Check(recipe);
                 await recipes.EnsureNewAsync(menu.Recipes, ct);
                 return (menu, origin);
+            }
+            catch (PlannerException ex) when (ex.Target == "dinner_requirement" && attempt == 0)
+            {
+                activity.Step("requirement_retry");
+                prompt += "\nThe previous proposal failed the mandatory requirement. Correct the dish name and actual ingredients. Use sourceSlug null if necessary. " +
+                    JsonSerializer.Serialize(new { rejected = menu.Recipes[0].Name, required = requirement!.Text });
             }
             catch (PlannerException ex) when (ex.Target == "household_exclusions" && attempt == 0)
             {

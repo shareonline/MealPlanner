@@ -8,9 +8,10 @@ namespace MealPlanner.WebApi.Hosting;
 public sealed record WeekEvent(DateTimeOffset At, string Code, int? Count);
 public sealed record WeekReport(Guid Id, DateOnly Week, string Action, string Source, bool Photos,
     DateTimeOffset Started, string Status, WeekEvent[] Events, DateTimeOffset? LastHeartbeat = null,
-    DateTimeOffset? Finished = null, int? HttpStatus = null, string? Reason = null, string? RequestHash = null);
+    DateTimeOffset? Finished = null, int? HttpStatus = null, string? Reason = null, string? RequestHash = null,
+    CodexOptions? RequestedCodex = null);
 
-// Reports contain only server-defined codes, dates and counts. Prompts, credentials and CLI output never enter the journal.
+// Only server-defined codes, validated model options, dates and counts. Never store prompts, credentials or CLI output.
 public sealed class WeekDiagnostics
 {
     private readonly object gate = new();
@@ -87,6 +88,10 @@ public sealed class WeekActivity(WeekDiagnostics journal)
 {
     public Guid Id { get; set; }
     private int heartbeats;
+    public void RecordCodex(CodexOptions? options)
+    {
+        if (Id != Guid.Empty) journal.Update(Id, (r,t) => r with { RequestedCodex = options ?? new() }, persist: false);
+    }
     public void Step(string code, int? count = null)
     {
         if (Id != Guid.Empty) journal.Update(Id, (r,t) => r with { Events = [..r.Events, new(t,code,count)] });
@@ -105,6 +110,8 @@ public sealed class WeekActivity(WeekDiagnostics journal)
                 "provider_rejected" or "provider_unavailable" or "provider_timeout"} e => e.Target,
             PlannerException {Target:"photo_source"} => "photos_missing",
             PlannerException {Target:"household_exclusions"} => "household_exclusions",
+            PlannerException {Target:"dinner_requirement"} => "dinner_requirement",
+            PlannerException {Target:"worker_update" or "cli_model" or "cli_network" or "cli_login" or "cli_quota" or "cli_rate_limit" or "cli_io" or "cli_exit"} e => e.Target,
             PlannerException {Target:"local_agent",Status:409} => "agent_busy",
             PlannerException {Target:"local_agent",Status:503} => "no_pickup",
             PlannerException {Target:"local_agent",Status:504} => "timeout",

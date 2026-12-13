@@ -256,10 +256,12 @@ public partial class _20261205093922_InitialPlanner : Migration
                     onDelete: ReferentialAction.Cascade);
             });
 
+        // Only a database created by this release gets this bootstrap token.
+        // NewInstallationSources consumes it after the historical seed updates have run.
         migrationBuilder.InsertData(
             table: "Settings",
             columns: new[] { "Id", "Days", "MaxCalories", "MaxProtein", "MinCalories", "MinProtein", "Preferences", "ScheduleEnabled", "Servings", "TimeZoneId", "Version", "WeekStartsOn", "WeekdayMinutes", "WeekendMinutes" },
-            values: new object[] { 1, 6, 600, 50, 450, 35, "", false, 2, "Europe/Copenhagen", new Guid("38b33db3-55a4-4c3f-ad9c-074b520c1067"), "Saturday", 35, 90 });
+            values: new object[] { 1, 6, 600, 50, 450, 35, "", false, 2, "Europe/Copenhagen", new Guid("8b88b109-0d68-4821-9654-0dd48225563a"), "Saturday", 35, 90 });
 
         // PostgreSQL arbitrates competing publications, including concurrent requests.
         migrationBuilder.Sql("""

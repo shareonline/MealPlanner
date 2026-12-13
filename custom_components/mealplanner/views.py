@@ -167,7 +167,10 @@ class WeekView(HomeAssistantView):
             elif action == "manage":
                 from .management import manage
                 result = await manage(client, body)
-                if body.get("method") != "GET" and body.get("resource") not in ("recipes/{id}/reference", "recipes/{id}/suggest-update", "recipes/{id}/image/suggest", "recipes/{id}/image/preview-upload"):
+                if body.get("method") != "GET" and body.get("resource") not in (
+                    "recipes/{id}/reference", "recipes/{id}/suggest-update", "recipes/{id}/image/suggest",
+                    "recipes/{id}/image/preview-upload", "recipes/{id}/image/preview-link",
+                ):
                     await coordinator.async_refresh()
             elif action == "calendar":
                 meals = await client.meals(start, 7)
@@ -227,6 +230,9 @@ class WeekView(HomeAssistantView):
         except Missing:
             return web.json_response({"code": "missing_recipe" if action == "recipe" else "update_api"}, status=404)
         except RequestRejected as err:
+            if action in ("connection-test", "codex-test") and err.target in (
+                    "worker_update", "cli_model", "cli_network", "cli_login", "cli_quota", "cli_rate_limit", "cli_io", "cli_exit"):
+                return web.json_response({"code": err.target}, status=err.status)
             if action in ("job-start", "job-status") and err.target in ("active_job", "job_gone"):
                 return web.json_response({"code": err.target}, status=err.status)
             if err.target == "photo_source" and action in ("edit", "generate"):

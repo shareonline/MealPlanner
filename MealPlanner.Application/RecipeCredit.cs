@@ -24,7 +24,8 @@ public sealed record RecipeCredit(string Name, string Url, string? License, stri
             if (!ValidHost(domain) || domain is "foodhero.org" or "makebetterfood.com" ||
                 path.TrimEnd('~').Split('~').Any(part => part.Length == 0 || !part.All(c =>
                     char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '-' or '_')) || path.Contains("~~")) return null;
-            return new(domain == "mummum.dk" ? "Mummum" : domain, $"https://{host}/{path.Replace('~', '/')}", null, null);
+            var name = domain switch { "mummum.dk" => "Mummum", "arla.dk" => "Arla", "gourministeriet.dk" => "Gourministeriet", _ => domain };
+            return new(name, $"https://{host}/{path.Replace('~', '/')}", null, null);
         }
         var slug = DishSlug(key);
         if (slug.Length == 0 || !slug.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-')) return null;
