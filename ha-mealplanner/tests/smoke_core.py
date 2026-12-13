@@ -191,7 +191,10 @@ async def verify_empty_installation(hass, url, token, port):
             await call("POST", "generate", body={"source": "library", "language": "da"})
             calendar = await call("GET", "calendar")
             assert len({meal["date"] for meal in calendar["meals"]}) == 7
-            assert all("kylling" in meal["name"].lower() for meal in calendar["meals"])
+            # A 100% preference still allows variety when the library has only three chicken dishes.
+            assert len({meal["id"] for meal in calendar["meals"]}) == 7
+            chicken = sum("kylling" in meal["name"].lower() for meal in calendar["meals"])
+            assert 0 < chicken < 7
             assert any(line["quantity"] > 0 for line in await call("GET", "ingredients") if line["quantity"] is not None)
             meal = calendar["meals"][0]
             async with session.get(f"{root}/{meal['id']}/{meal['revision']}/recipe", params=query if offset < 0 else None) as response:
